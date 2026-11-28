@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { LuShieldCheck, LuRefreshCw, LuBell } from 'react-icons/lu';
 import { BottomNav, EmptyState, Header, Modal, ModalHeader, ToastProvider, useToast, type Screen } from './components/ui';
 import { AddAccountModal, ConfirmDeleteModal } from './components/AccountModals';
@@ -15,7 +15,7 @@ import type { TgAccount } from './types';
 export default function App() {
   const [session, setSession] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  useState(() => { supabase.auth.getSession().then(({ data }) => { setSession(data.session); setLoading(false); }); const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s)); return () => data.subscription.unsubscribe(); });
+  useEffect(() => { let active = true; supabase.auth.getSession().then(({ data }) => { if (!active) return; setSession(data.session); setLoading(false); }); const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s)); return () => { active = false; data.subscription.unsubscribe(); }; }, []);
   if (loading) return <div className="auth-screen"><div className="auth-card"><div className="logo">ORVYN</div><p>Initialisation de l'espace sécurisé…</p></div></div>;
   if (!session?.user) return <div className="auth-screen"><div className="auth-card"><div className="logo">ORVYN</div><div className="eyebrow">TELEGRAM INTELLIGENCE</div><h1>Voir les signaux.<br/><em>Comprendre le contexte.</em></h1><p>Accédez à votre espace d'observation des sources publiques.</p><button className="btn primary" onClick={() => supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + window.location.pathname } })}>Continuer avec Google</button><div className="note"><LuShieldCheck size={16}/> Sources publiques uniquement.</div></div></div>;
   return <ToastProvider><Shell /></ToastProvider>;
