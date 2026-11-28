@@ -3,7 +3,7 @@ import { LuShieldCheck, LuSmartphone, LuUsers, LuUnplug, LuRefreshCw } from 'rea
 import { supabase } from '../lib/supabase';
 import { Modal, ModalHeader, useModalClose, Spinner } from './ui';
 
-const API_URL = (import.meta.env.VITE_TELEGRAM_API_URL || 'https://orvyn-telegram-api-production.up.railway.app').replace(/\\/$/, '');
+const API_URL = (import.meta.env.VITE_TELEGRAM_API_URL || 'https://orvyn-telegram-api-production.up.railway.app').replace(/\\/+$/, '');
 
 type Group = { id: string; title: string; username: string | null; kind: 'group' | 'channel' };
 type Stage = 'checking' | 'phone' | 'code' | 'password' | 'connected';
@@ -114,21 +114,21 @@ function TelegramConnectBody() {
       {stage === 'phone' && (
         <form onSubmit={start}>
           <p className="note"><LuShieldCheck size={16} /> Votre numéro sert uniquement à demander un code officiel à Telegram. Le code et le mot de passe 2FA sont transmis directement au serveur sécurisé ORVYN, jamais enregistrés dans le navigateur.</p>
-          <label className="field"><span className="field-label">Numéro de téléphone avec indicatif</span><input className="text-input" type="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+229…" required /></label>
+          <label className="field"><span className="field-label">Numéro de téléphone avec indicatif</span><span className="input-wrap"><input type="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+229…" required /></span></label>
           <div className="modal-actions"><button type="button" className="btn ghost" onClick={close}>Annuler</button><button className="btn primary" disabled={busy || phone.trim().length < 5}>{busy ? <Spinner /> : <LuSmartphone size={17} />} Recevoir le code</button></div>
         </form>
       )}
       {stage === 'code' && (
         <form onSubmit={verify}>
           <p className="note">Saisissez le code envoyé par Telegram dans votre application ou par SMS. Ne le communiquez à personne.</p>
-          <label className="field"><span className="field-label">Code Telegram</span><input className="text-input" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value)} required /></label>
+          <label className="field"><span className="field-label">Code Telegram</span><span className="input-wrap"><input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value)} required /></span></label>
           <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => setStage('phone')}>Retour</button><button className="btn primary" disabled={busy || code.trim().length < 3}>{busy ? <Spinner /> : null} Vérifier</button></div>
         </form>
       )}
       {stage === 'password' && (
         <form onSubmit={verifyPassword}>
           <p className="note">La vérification en deux étapes Telegram est activée sur ce compte. Saisissez votre mot de passe Telegram.</p>
-          <label className="field"><span className="field-label">Mot de passe 2FA</span><input className="text-input" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
+          <label className="field"><span className="field-label">Mot de passe 2FA</span><span className="input-wrap"><input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></span></label>
           <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => { setPassword(''); setStage('phone'); }}>Annuler</button><button className="btn primary" disabled={busy || !password}>{busy ? <Spinner /> : null} Confirmer</button></div>
         </form>
       )}
