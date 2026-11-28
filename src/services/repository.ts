@@ -1,11 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, LogEntry, TgAccount } from '../types';
-import { buildDemoDatabase } from '../data/demo';
 
 export interface OrvynRepository {
   load(): Promise<Database>;
   save(db: Database): Promise<void>;
-  reset(): Promise<Database>;
 }
 
 const emptyDatabase = (): Database => ({ version: 1, counter: 0, accounts: [], log: [] });
@@ -35,7 +33,7 @@ export class SupabaseRepository implements OrvynRepository {
       const storedPosts = record.posts ?? [];
       const observationPosts = postsByAccount.get(row.id) ?? [];
       const mergedPosts = [...observationPosts, ...storedPosts.filter((post) => !observationPosts.some((observed) => observed.id === post.id))];
-      return { ...record, id: row.id, caseNo: row.case_no ?? record.caseNo, posts: mergedPosts, isDemo: false };
+      return { ...record, id: row.id, caseNo: row.case_no ?? record.caseNo, posts: mergedPosts };
     });
     const logs: LogEntry[] = (logsResult.data ?? []).map((row: any) => ({
       id: row.id,
@@ -45,7 +43,6 @@ export class SupabaseRepository implements OrvynRepository {
       detail: row.detail,
       at: row.at,
       source: row.source,
-      isDemo: row.is_demo,
     }));
     const maxCounter = accounts.reduce((max, account) => {
       const match = account.caseNo?.match(/-(\d+)$/);
@@ -56,7 +53,7 @@ export class SupabaseRepository implements OrvynRepository {
 
   async save(db: Database): Promise<void> {
     // Les identifiants de dossier sont des UUID, comme l'exige tracked_accounts.id.
-    const accounts = db.accounts.filter((account) => !account.isDemo);
+    const accounts = db.accounts;
     const accountIds = new Set(accounts.map((account) => account.id));
     const accountRows = accounts.map((account) => ({
       id: account.id,
@@ -66,7 +63,7 @@ export class SupabaseRepository implements OrvynRepository {
       public_url: `https://t.me/${account.username}`,
       status: 'active',
       case_no: account.caseNo,
-      record: { ...account, isDemo: false },
+      record: account,
       updated_at: new Date().toISOString(),
     }));
 
@@ -85,7 +82,7 @@ export class SupabaseRepository implements OrvynRepository {
       }
     }
 
-    const logs = db.log.filter((entry) => !entry.isDemo && (!entry.accountId || accountIds.has(entry.accountId)));
+    const logs = db.log.filter((entry) => !entry.accountId || accountIds.has(entry.accountId));
     const logRows = logs.map((entry) => ({
       id: entry.id,
       user_id: this.userId,
@@ -114,10 +111,6 @@ export class SupabaseRepository implements OrvynRepository {
     }
   }
 
-  async reset(): Promise<Database> {
-    // Le reset de démonstration ne doit jamais effacer les dossiers réels d'un utilisateur.
-    return this.load();
-  }
 }
 
 /** Prototype hors connexion conservé pour les tests locaux uniquement. */
