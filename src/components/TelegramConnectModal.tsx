@@ -62,7 +62,8 @@ function TelegramConnectBody() {
   const [password, setPassword] = useState('');
   const [groups, setGroups] = useState<Group[]>([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);\n  const [delivery, setDelivery] = useState<DeliveryInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [delivery, setDelivery] = useState<DeliveryInfo | null>(null);
 
   const loadGroups = async () => {
     setBusy(true);
