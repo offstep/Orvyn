@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode, type MouseEventHandler } from 'react';
+import { createPortal } from 'react-dom';
 import { LuBell, LuUserRound, LuX, LuChevronRight, LuCheck, LuHouse, LuUsers, LuFolderOpen, LuScrollText } from 'react-icons/lu';
 import type { IconType } from 'react-icons';
 import { initialOf } from '../lib';
@@ -175,12 +176,13 @@ export function Modal({
       document.body.style.overflow = prev;
     };
   }, []);
-  return (
+  return createPortal(
     <div className={cx('modal-root', closing && 'closing')} onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className={cx('modal', `modal-${variant}`)} role="dialog" aria-modal="true" aria-label={label}>
         <ModalCtx.Provider value={close}>{children}</ModalCtx.Provider>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 const ModalCtx = createContext<() => void>(() => {});
