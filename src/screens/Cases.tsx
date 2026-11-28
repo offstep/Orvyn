@@ -1,5 +1,5 @@
 import { LuFolderOpen, LuLock, LuPlus } from 'react-icons/lu';
-import { CardSkeleton, DemoBadge, EmptyState } from '../components/ui';
+import { CardSkeleton, EmptyState } from '../components/ui';
 import { useStore } from '../store/store';
 import { STATUS_LABEL, formatDate, relativeTime } from '../lib';
 
@@ -46,7 +46,6 @@ export function CasesScreen({ onOpen, onAdd }: { onOpen: (id: string) => void; o
                 <span className="folder-line">Statut : {STATUS_LABEL[a.status]}</span>
                 <span className="folder-line">Ouvert le {formatDate(a.openedAt)}</span>
                 <span className="folder-line muted">{a.lastViewedAt ? `Consulté ${relativeTime(a.lastViewedAt)}` : 'Jamais consulté'}</span>
-                {a.isDemo && <DemoBadge />}
               </span>
             </button>
           ))}
