@@ -11,7 +11,6 @@ interface Store {
   markViewed: (id: string) => void;
   addEvidence: (id: string, e: Omit<Evidence, 'id' | 'collectedAt'>) => void;
   addTimelineEvent: (id: string, e: Pick<TimelineEvent, 'title' | 'detail' | 'at'>) => void;
-  applyCollectedPosts: (id: string, posts: Array<{ id: string; at: string; excerpt: string; url: string | null }>, profile: { title: string | null; description: string | null }) => void;
   resetDemo: () => Promise<void>;
 }
 
@@ -57,7 +56,7 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
       const now = new Date().toISOString();
       const counter = cur.counter + 1;
       const account: TgAccount = {
-        id: crypto.randomUUID(),
+        id: uid('acc'),
         caseNo: caseNumber(counter),
         username,
         telegramId: null,
@@ -138,23 +137,6 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
     [commit],
   );
 
-  const applyCollectedPosts = useCallback(
-    (id: string, collected: Array<{ id: string; at: string; excerpt: string; url: string | null }>, profile: { title: string | null; description: string | null }) => {
-      const existing = new Set((dbRef.current.accounts.find((a) => a.id === id)?.posts ?? []).map((p) => p.id));
-      const fresh = collected.filter((p) => !existing.has(p.id));
-      if (!fresh.length && !profile.title && !profile.description) return;
-      const now = new Date().toISOString();
-      patch(id, (a) => ({
-        ...a,
-        displayName: profile.title || a.displayName,
-        bio: profile.description || a.bio,
-        posts: [...fresh, ...a.posts].slice(0, 200),
-        timeline: fresh.length ? [{ id: uid('t'), at: fresh[0].at, observedAt: now, title: 'Publications Telegram collectées', detail: fresh.length + ' nouvelle(s) publication(s) ajoutée(s) depuis l’aperçu public.', source: 'Telegram public preview' }, ...a.timeline] : a.timeline,
-      }), fresh.length ? log(id, 'publication', 'Collecte publique Telegram', fresh.length + ' nouvelle(s) publication(s) enregistrée(s).', 'Collecteur ORVYN') : undefined);
-    },
-    [commit],
-  );
-
   const resetDemo = useCallback(async () => {
     setReady(false);
     const fresh = await repository.reset();
@@ -163,8 +145,8 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
   }, [repository]);
 
   const value = useMemo<Store>(
-    () => ({ ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts, resetDemo }),
-    [ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts, resetDemo],
+    () => ({ ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, resetDemo }),
+    [ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, resetDemo],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

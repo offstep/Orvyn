@@ -1,28 +1,9 @@
-import { useState } from 'react';
-import { LuSend, LuAtSign, LuActivity, LuRefreshCw } from 'react-icons/lu';
+import { LuSend, LuAtSign, LuActivity } from 'react-icons/lu';
 import { NoData, Section } from '../shared';
 import { UNAVAILABLE, formatDate, hourHistogram, postingFrequency } from '../../lib';
 import type { TgAccount } from '../../types';
-import { useStore } from '../../store/store';
-import { supabase } from '../../lib/supabase';
-import { collectTelegramPublicChannel } from '../../services/telegram-public';
 
 export function SignalsTab({ account: a }: { account: TgAccount }) {
-  const { applyCollectedPosts } = useStore();
-  const [collecting, setCollecting] = useState(false);
-  const [collectionMessage, setCollectionMessage] = useState<string | null>(null);
-  const [collectionError, setCollectionError] = useState<string | null>(null);
-  const collect = async () => {
-    setCollecting(true); setCollectionMessage(null); setCollectionError(null);
-    try {
-      const result = await collectTelegramPublicChannel(supabase, a.id, a.username);
-      applyCollectedPosts(a.id, result.posts.map((p) => ({ id: p.id, at: p.publishedAt || result.collectedAt, excerpt: p.excerpt, url: p.url })), result.profile);
-      setCollectionMessage(result.counts.found + ' publication(s) visible(s), ' + result.counts.inserted + ' nouvelle(s) observation(s) sauvegardée(s).');
-    } catch (error) {
-      setCollectionError(error instanceof Error ? error.message : 'La collecte a échoué.');
-    } finally { setCollecting(false); }
-  };
-
   const posts = [...a.posts].sort((x, y) => +new Date(y.at) - +new Date(x.at));
   const freq = postingFrequency(a.posts);
   const hist = hourHistogram(a.posts);
@@ -31,14 +12,6 @@ export function SignalsTab({ account: a }: { account: TgAccount }) {
   return (
     <>
       {empty && <NoData account={a} what="Signaux et activité" />}
-      <Section title="Collecte des sources publiques">
-        <p className="muted-text">Récupère uniquement les publications visibles dans l’aperçu web public Telegram. Aucun message privé ni statut caché n’est consulté.</p>
-        <button className="btn secondary" type="button" onClick={collect} disabled={collecting}>
-          <LuRefreshCw size={15} className={collecting ? 'spin' : ''} /> {collecting ? 'Collecte en cours…' : 'Actualiser les publications publiques'}
-        </button>
-        {collectionMessage && <p className="muted-text" role="status">{collectionMessage}</p>}
-        {collectionError && <p className="auth-error" role="alert">{collectionError}</p>}
-      </Section>
       <div className="tiles">
         <div className="tile"><span>Publications observées</span><strong>{a.posts.length}</strong></div>
         <div className="tile"><span>Fréquence</span><strong className={freq ? 'sm' : 'sm muted'}>{freq ?? UNAVAILABLE}</strong></div>
