@@ -1,8 +1,21 @@
-import React from "react";
-import ReactDOM from "react-dom/client";
-import App from "./App";
-import "./styles.css";
+import { StrictMode, useMemo } from 'react';
+import { createRoot } from 'react-dom/client';
+import App from './App';
+import { StoreProvider } from './store/store';
+import { LocalRepository } from './services/repository';
+import './styles.css';
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode><App /></React.StrictMode>
+function Root() {
+  const repository = useMemo(() => new LocalRepository(), []);
+  return (
+    <StoreProvider repository={repository}>
+      <App />
+    </StoreProvider>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <Root />
+  </StrictMode>,
 );
