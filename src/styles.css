@@ -425,3 +425,59 @@ h1, h2, h3, h4, p { margin: 0; }
   .dossier { border-radius: 24px; }
   .dossier > .cover, .dossier-inner { border-radius: 24px; }
 }
+
+/* ORVYN — ouverture directe et prioritaire du contenu du dossier */
+.modal-root-dossier {
+  z-index: 2000 !important;
+}
+.modal-root-dossier .modal-dossier {
+  display: block !important;
+  position: relative !important;
+  width: min(920px, 100%) !important;
+  height: calc(100dvh - 24px) !important;
+  max-height: calc(100dvh - 24px) !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  background: #fff !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform: none !important;
+}
+.modal-root-dossier .dossier {
+  display: block !important;
+  position: relative !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  background: #fbfbfd !important;
+}
+.modal-root-dossier .dossier-inner {
+  display: flex !important;
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 10 !important;
+  width: 100% !important;
+  height: 100% !important;
+  flex-direction: column !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+  transform: none !important;
+  background: #fbfbfd !important;
+}
+.modal-root-dossier .dossier > .cover {
+  display: none !important;
+}
+@media (max-width: 460px) {
+  .modal-root-dossier { padding: 8px !important; }
+  .modal-root-dossier .modal-dossier {
+    width: 100% !important;
+    height: calc(100dvh - 16px) !important;
+    max-height: calc(100dvh - 16px) !important;
+    border-radius: 24px !important;
+  }
+  .modal-root-dossier .dossier,
+  .modal-root-dossier .dossier-inner { border-radius: 24px !important; }
+}
