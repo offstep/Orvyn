@@ -30,15 +30,13 @@ function DossierBody({ accountId }: { accountId: string }) {
   const { db, markViewed } = useStore();
   const close = useModalClose();
   const account = db.accounts.find((a) => a.id === accountId);
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useState(true);
   const [tab, setTab] = useState<TabId>('identity');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     markViewed(accountId);
-    const t = setTimeout(() => setLoading(false), 650);
-    return () => clearTimeout(t);
-  }, [accountId]);
+  }, [accountId, markViewed]);
 
   const switchTab = (id: TabId) => {
     if (id === tab) return;
