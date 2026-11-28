@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { LuUsers, LuEye, LuFolderOpen, LuTriangleAlert, LuScrollText, LuSend, LuFileSearch, LuClock, LuActivity, LuShieldAlert, LuArrowRight, LuRefreshCw, LuDatabase } from 'react-icons/lu';
 import { ActionRow, CardSkeleton, EmptyState, SectionTitle, Skeleton, Spinner, StatCard, useToast } from '../components/ui';
 import { useStore } from '../store/store';
@@ -47,29 +47,40 @@ export function Dashboard({ go, openDossier }: { go: (s: Screen) => void; openDo
     openDossier(acc.id);
   };
 
-  const collectAllPublicSources = async () => {
-    setCollecting(true);
+  const collectFollowedSources = async () => {
     try {
       const { data, error: authError } = await supabase.auth.getSession();
-      if (authError || !data.session?.access_token) throw new Error('Reconnectez-vous à ORVYN pour lancer la collecte.');
-      const response = await fetch(TELEGRAM_API_URL + '/telegram/collect-all', {
+      if (authError || !data.session?.access_token) throw new Error('Reconnectez-vous à ORVYN pour suivre les messages.');
+      const response = await fetch(TELEGRAM_API_URL + '/telegram/collect-followed', {
         method: 'POST',
         headers: {
           Authorization: 'Bearer ' + data.session.access_token,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ max_sources: 50, messages_per_source: 30 }),
+        body: JSON.stringify({ max_sources: 100, messages_per_source: 30 }),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.detail || 'La collecte générale a échoué.');
+      if (!response.ok) throw new Error(result.detail || 'La synchronisation des sources suivies a échoué.');
       await refresh();
-      toast(`Collecte terminée : ${result.posts_saved_or_updated ?? 0} publications · ${result.sources_processed ?? 0} sources`);
+      return result;
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Impossible de lancer la collecte.');
-    } finally {
-      setCollecting(false);
+      console.error('ORVYN message watcher:', e);
+      throw e;
     }
   };
+
+  // Poll only manually added sources while the ORVYN dashboard is open.
+  useEffect(() => {
+    let active = true;
+    const run = async () => {
+      if (!active) return;
+      try { await collectFollowedSources(); }
+      catch (error) { console.error(error); }
+    };
+    void run();
+    const timer = window.setInterval(() => { void run(); }, 60_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [refresh]);
 
   const observations = db.accounts.reduce((n, a) => n + a.posts.length + a.mentions.length + a.profileChanges.length, 0);
   const openCases = db.accounts.filter((a) => a.status !== 'clos').length;
@@ -108,13 +119,7 @@ export function Dashboard({ go, openDossier }: { go: (s: Screen) => void; openDo
           </button>
         </form>
         <p className={error ? 'hero-hint err' : 'hero-hint'}>{error ?? 'Comptes publics uniquement — aucune donnée privée n’est consultée.'}</p>
-        <div style={{ marginTop: 16, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <button type="button" className="btn light" onClick={() => void collectAllPublicSources()} disabled={collecting}>
-            {collecting ? <Spinner /> : <LuDatabase size={17} />}
-            {collecting ? 'Collecte générale en cours…' : 'Lancer la collecte générale'}
-          </button>
-          <span className="hero-hint">Toutes les sources publiques accessibles, sans sélection manuelle.</span>
-        </div>
+        <p className="hero-hint" style={{ marginTop: 16 }}>Surveillance automatique des messages des sources que vous avez ajoutées manuellement. Synchronisation toutes les 60 secondes lorsque ORVYN est ouvert.</p>
       </section>
 
       <SectionTitle>Vue d'ensemble</SectionTitle>
