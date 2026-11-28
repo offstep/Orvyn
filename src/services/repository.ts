@@ -15,7 +15,7 @@ export class SupabaseRepository implements OrvynRepository {
   async load(): Promise<Database> {
     const [accountsResult, logsResult, observationsResult] = await Promise.all([
       this.client.from('tracked_accounts').select('id, case_no, record').eq('user_id', this.userId),
-      this.client.from('activity_logs').select('id, account_id, kind, title, detail, at, source, is_demo').eq('user_id', this.userId).order('at', { ascending: false }),
+      this.client.from('activity_logs').select('id, account_id, kind, title, detail, at, source').eq('user_id', this.userId).order('at', { ascending: false }),
       this.client.from('observations').select('id, account_id, source_record_id, source_url, content_text, published_at, observed_at, event_type').eq('user_id', this.userId).eq('event_type', 'public_post').order('observed_at', { ascending: false }),
     ]);
     if (accountsResult.error) throw new Error(`Chargement des dossiers impossible : ${accountsResult.error.message}`);
@@ -92,7 +92,6 @@ export class SupabaseRepository implements OrvynRepository {
       detail: entry.detail,
       at: entry.at,
       source: entry.source,
-      is_demo: false,
     }));
     if (logRows.length) {
       const { error } = await this.client.from('activity_logs').upsert(logRows, { onConflict: 'id' });
@@ -111,31 +110,4 @@ export class SupabaseRepository implements OrvynRepository {
     }
   }
 
-}
-
-/** Prototype hors connexion conservé pour les tests locaux uniquement. */
-export class LocalRepository implements OrvynRepository {
-  private memory: Database | null = null;
-
-  async load(): Promise<Database> {
-    try {
-      const raw = localStorage.getItem('orvyn.db.v1');
-      if (raw) {
-        const db = JSON.parse(raw) as Database;
-        if (db?.version === 1) return (this.memory = db);
-      }
-    } catch { /* stockage indisponible */ }
-    return (this.memory = this.memory ?? buildDemoDatabase());
-  }
-
-  async save(db: Database): Promise<void> {
-    this.memory = db;
-    try { localStorage.setItem('orvyn.db.v1', JSON.stringify(db)); } catch { /* ignoré */ }
-  }
-
-  async reset(): Promise<Database> {
-    try { localStorage.removeItem('orvyn.db.v1'); } catch { /* ignoré */ }
-    this.memory = null;
-    return this.load();
-  }
 }
