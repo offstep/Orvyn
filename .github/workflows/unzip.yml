@@ -3,6 +3,10 @@ name: Extract ORVYN ZIP
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - "*.zip"
+      - ".github/workflows/unzip.yml"
 
 permissions:
   contents: write
