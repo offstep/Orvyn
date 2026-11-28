@@ -640,14 +640,14 @@ async def telegram_collect_followed(
     authorization: str | None = Header(default=None),
     user_id: str = Depends(current_user),
 ):
-    """Collect recent messages ONLY from Telegram sources manually registered in ORVYN."""
+    """Collect recent public posts from every Telegram source registered in the user ORVYN workspace."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Authentification requise.")
     api_key = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
     if not api_key:
         raise HTTPException(status_code=503, detail="La clé publique Supabase manque dans la configuration du serveur.")
 
-    # Read the user's explicitly tracked sources. Never enumerate Telegram dialogs here.
+    # Read all Telegram sources already registered in this ORVYN workspace.
     async with httpx.AsyncClient(timeout=25) as http:
         response = await http.get(
             f"{SUPABASE_URL}/rest/v1/tracked_accounts",
@@ -655,7 +655,6 @@ async def telegram_collect_followed(
                 "select": "id,handle,record",
                 "user_id": f"eq.{user_id}",
                 "platform": "eq.telegram",
-                "record->>telegram_id": "is.null",
                 "order": "created_at.asc",
                 "limit": str(body.max_sources),
             },
@@ -732,7 +731,7 @@ async def telegram_collect_followed(
             "sources_processed": sources_processed,
             "posts_saved_or_updated": posts_saved,
             "sources_skipped": skipped_sources,
-            "scope": "manually_added_sources_only",
+            "scope": "registered_public_sources",
         }
     except FloodWaitError as exc:
         raise HTTPException(status_code=429, detail=f"Telegram demande d'attendre {exc.seconds} secondes. Les données déjà collectées sont conservées.") from None
