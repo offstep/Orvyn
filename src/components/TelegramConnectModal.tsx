@@ -6,6 +6,27 @@ import { Modal, ModalHeader, useModalClose, Spinner } from './ui';
 const API_URL = import.meta.env.VITE_TELEGRAM_API_URL || 'https://orvyn-telegram-api-production.up.railway.app';
 
 type Group = { id: string; title: string; username: string | null; kind: 'group' | 'channel' };
+type DeliveryInfo = {
+  delivery_channel?: string;
+  delivery_type?: string;
+  next_delivery_channel?: string | null;
+  next_delivery_type?: string | null;
+  delivery_timeout_seconds?: number | null;
+  code_length?: number | null;
+};
+
+const deliveryLabels: Record<string, string> = {
+  telegram_app: 'votre application Telegram (sur un appareil déjà connecté)',
+  sms: 'SMS',
+  phone_call: 'appel téléphonique',
+  flash_call: 'appel de vérification automatique',
+  missed_call: 'appel manqué de vérification',
+  fragment_sms: 'SMS via Fragment',
+  firebase_sms: 'SMS de vérification',
+  sms_word: 'SMS contenant un mot de vérification',
+  sms_phrase: 'SMS contenant une phrase de vérification',
+  unknown: 'un canal que l’interface ne peut pas identifier',
+};
 type Stage = 'checking' | 'phone' | 'code' | 'password' | 'connected';
 
 async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
@@ -41,7 +62,7 @@ function TelegramConnectBody() {
   const [password, setPassword] = useState('');
   const [groups, setGroups] = useState<Group[]>([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);\n  const [delivery, setDelivery] = useState<DeliveryInfo | null>(null);
 
   const loadGroups = async () => {
     setBusy(true);
@@ -70,7 +91,8 @@ function TelegramConnectBody() {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      await api('/telegram/auth/start', 'POST', { phone: phone.trim() });
+      const result = await api<DeliveryInfo & { status: string }>('/telegram/auth/start', 'POST', { phone: phone.trim() });
+      setDelivery(result);
       setStage('code');
     } catch (e) { setError(e instanceof Error ? e.message : 'Envoi du code impossible.'); }
     finally { setBusy(false); }
@@ -120,7 +142,17 @@ function TelegramConnectBody() {
       )}
       {stage === 'code' && (
         <form onSubmit={verify}>
-          <p className="note">Saisissez le code envoyé par Telegram dans votre application ou par SMS. Ne le communiquez à personne.</p>
+          <p className="note">
+            {delivery?.delivery_channel && deliveryLabels[delivery.delivery_channel]
+              ? <>Telegram indique que le code a été envoyé via <strong>{deliveryLabels[delivery.delivery_channel]}</strong>.</>
+              : <>Telegram a accepté la demande, mais son canal de livraison n’a pas pu être identifié.</>}
+            {delivery?.delivery_timeout_seconds ? ` Un autre mode peut être proposé après ${delivery.delivery_timeout_seconds} secondes.` : ''}
+            {delivery?.code_length ? ` Le code attendu contient ${delivery.code_length} chiffres/caractères.` : ''}
+            {' '}Saisissez le code reçu. Ne le communiquez à personne.
+          </p>
+          {delivery?.next_delivery_channel && delivery.next_delivery_channel !== 'unknown' && (
+            <p className="note">Si le premier mode ne fonctionne pas, Telegram peut ensuite proposer : {deliveryLabels[delivery.next_delivery_channel] || delivery.next_delivery_channel}.</p>
+          )}
           <label className="field"><span className="field-label">Code Telegram</span><span className="input-wrap"><input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value)} required /></span></label>
           <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => setStage('phone')}>Retour</button><button className="btn primary" disabled={busy || code.trim().length < 3}>{busy ? <Spinner /> : null} Vérifier</button></div>
         </form>
