@@ -8,6 +8,7 @@ import { CasesScreen } from './screens/Cases';
 import { JournalScreen } from './screens/Journal';
 import { Dossier } from './investigation/Dossier';
 import { useStore } from './store/store';
+import { TelegramConnectModal } from './components/TelegramConnectModal';
 import { supabase } from './lib/supabase';
 import type { TgAccount } from './types';
 
@@ -71,16 +72,7 @@ function Shell() {
           </div>
         </Modal>
       )}
-      {panel === 'telegram' && (
-        <Modal onClose={() => setPanel(null)} label="Ajouter mon compte Telegram">
-          <ModalHeader title="Ajouter mon compte Telegram" subtitle="Connexion personnelle sécurisée" />
-          <p className="note">La connexion prévue utilise votre compte Telegram personnel (MTProto), et non un bot. Elle permettra de sélectionner les groupes auxquels vous avez déjà accès.</p>
-          <p className="note">Le service sécurisé qui gère le code de connexion et la session chiffrée n’est pas encore déployé. Cette étape n’est donc pas activée : ne saisissez et ne partagez aucun code Telegram ici.</p>
-          <div className="modal-actions">
-            <button className="btn primary wide" onClick={() => setPanel('session')}>Compris</button>
-          </div>
-        </Modal>
-      )}
+      {panel === 'telegram' && <TelegramConnectModal onClose={() => setPanel(null)} />}}
     </div>
   );
 }
