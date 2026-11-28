@@ -634,72 +634,65 @@ async def telegram_collect(
         await client.disconnect()
 
 
-@app.post("/telegram/collect-all")
-async def telegram_collect_all(
+@app.post("/telegram/collect-followed")
+async def telegram_collect_followed(
     body: GeneralCollectRequest,
     authorization: str | None = Header(default=None),
     user_id: str = Depends(current_user),
 ):
-    """Collect recent public posts from all public groups/channels in the connected account."""
+    """Collect recent messages ONLY from Telegram sources manually registered in ORVYN."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Authentification requise.")
+    api_key = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
+    if not api_key:
+        raise HTTPException(status_code=503, detail="La clé publique Supabase manque dans la configuration du serveur.")
+
+    # Read the user's explicitly tracked sources. Never enumerate Telegram dialogs here.
+    async with httpx.AsyncClient(timeout=25) as http:
+        response = await http.get(
+            f"{SUPABASE_URL}/rest/v1/tracked_accounts",
+            params={
+                "select": "id,handle,record",
+                "user_id": f"eq.{user_id}",
+                "platform": "eq.telegram",
+                "order": "created_at.asc",
+                "limit": str(body.max_sources),
+            },
+            headers={"apikey": api_key, "Authorization": authorization},
+        )
+    if response.status_code >= 400:
+        raise HTTPException(status_code=502, detail="Impossible de lire la liste des sources suivies.")
+    followed = response.json()
+
     client = await authorized_client(user_id)
     sources_processed = 0
     posts_saved = 0
     skipped_sources = 0
     try:
-        async for dialog in client.iter_dialogs():
-            entity = dialog.entity
-            if not (getattr(entity, "megagroup", False) or getattr(entity, "broadcast", False)):
-                continue
-            username = getattr(entity, "username", None)
-            # Public-only collection: private/invite-only groups are deliberately excluded.
-            if not username:
+        for source in followed:
+            handle = str(source.get("handle") or "").strip().lstrip("@")
+            if not handle:
                 skipped_sources += 1
                 continue
-            title = dialog.name or getattr(entity, "title", None) or username
-            public_url = f"https://t.me/{username}"
+            record = source.get("record") or {}
             try:
-                account_rows = await supabase_rest_write(
-                    "tracked_accounts",
-                    [{
-                        "user_id": user_id,
-                        "platform": "telegram",
-                        "handle": f"@{username}",
-                        "public_url": public_url,
-                        "status": "active",
-                        "record": {
-                            "telegram_id": str(entity.id),
-                            "title": title,
-                            "kind": "channel" if getattr(entity, "broadcast", False) else "group",
-                            "members_count": getattr(entity, "participants_count", None),
-                            "verified": bool(getattr(entity, "verified", False)),
-                        },
-                    }],
-                    authorization,
-                    "?on_conflict=user_id,platform,handle",
-                )
-                if not account_rows:
-                    async with httpx.AsyncClient(timeout=20) as http:
-                        lookup = await http.get(
-                            f"{SUPABASE_URL}/rest/v1/tracked_accounts",
-                            params={"select": "id", "user_id": f"eq.{user_id}", "platform": "eq.telegram", "handle": f"eq.@{username}", "limit": "1"},
-                            headers={"apikey": os.environ.get("SUPABASE_PUBLISHABLE_KEY", ""), "Authorization": authorization},
-                        )
-                    if lookup.status_code >= 400 or not lookup.json():
-                        skipped_sources += 1
-                        continue
-                    account_id = lookup.json()[0]["id"]
-                else:
-                    account_id = account_rows[0]["id"]
-
+                entity = await client.get_entity(handle)
+                if not (getattr(entity, "megagroup", False) or getattr(entity, "broadcast", False)):
+                    skipped_sources += 1
+                    continue
+                username = getattr(entity, "username", None)
+                if not username:
+                    skipped_sources += 1
+                    continue
+                title = getattr(entity, "title", None) or record.get("title") or username
+                public_url = f"https://t.me/{username}"
                 observations = []
                 async for message in client.iter_messages(entity, limit=body.messages_per_source):
                     content = (message.message or "").strip()
                     if not content and not message.media:
                         continue
                     observations.append({
-                        "account_id": account_id,
+                        "account_id": source["id"],
                         "user_id": user_id,
                         "source_name": "Telegram",
                         "source_url": public_url,
@@ -728,24 +721,17 @@ async def telegram_collect_all(
                 sources_processed += 1
             except FloodWaitError:
                 raise
-            except HTTPException:
-                raise
             except Exception as exc:
-                logger.warning("Skipping public Telegram source (%s)", type(exc).__name__)
+                logger.warning("Skipping manually followed Telegram source (%s)", type(exc).__name__)
                 skipped_sources += 1
-            if sources_processed >= body.max_sources:
-                break
 
         return {
             "status": "completed",
+            "sources_followed": len(followed),
             "sources_processed": sources_processed,
             "posts_saved_or_updated": posts_saved,
             "sources_skipped": skipped_sources,
-            "limits": {
-                "max_sources": body.max_sources,
-                "messages_per_source": body.messages_per_source,
-            },
-            "scope": "public_groups_and_channels_only",
+            "scope": "manually_added_sources_only",
         }
     except FloodWaitError as exc:
         raise HTTPException(status_code=429, detail=f"Telegram demande d'attendre {exc.seconds} secondes. Les données déjà collectées sont conservées.") from None
