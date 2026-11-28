@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Database, Evidence, LogEntry, TgAccount, TimelineEvent } from '../types';
+import type { Database, Evidence, LogEntry, Post, TgAccount, TimelineEvent } from '../types';
 import type { OrvynRepository } from '../services/repository';
 import { caseNumber, uid } from '../lib';
 
@@ -11,6 +11,7 @@ interface Store {
   markViewed: (id: string) => void;
   addEvidence: (id: string, e: Omit<Evidence, 'id' | 'collectedAt'>) => void;
   addTimelineEvent: (id: string, e: Pick<TimelineEvent, 'title' | 'detail' | 'at'>) => void;
+  applyCollectedPosts: (id: string, posts: Post[], profile: { title: string | null; description: string | null }, collectedAt: string) => void;
   resetDemo: () => Promise<void>;
 }
 
@@ -147,6 +148,32 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
     [commit],
   );
 
+  const applyCollectedPosts = useCallback(
+    (id: string, posts: Post[], profile: { title: string | null; description: string | null }, collectedAt: string) => {
+      const existing = dbRef.current.accounts.find((a) => a.id === id);
+      if (!existing) return;
+      const known = new Set(existing.posts.map((post) => post.id));
+      const fresh = posts.filter((post) => !known.has(post.id));
+      patch(
+        id,
+        (a) => ({
+          ...a,
+          displayName: profile.title ?? a.displayName,
+          bio: profile.description ?? a.bio,
+          posts: [...fresh, ...a.posts],
+          timeline: [
+            ...fresh.map((post) => ({
+              id: uid('t'), at: post.at, observedAt: collectedAt,
+              title: 'Publication publique observée', detail: post.excerpt || null, source: 'Telegram public preview',
+            })),
+            ...a.timeline,
+          ],
+        }),
+        log(id, 'observation', 'Collecte Telegram terminée', posts.length + ' publication(s) visible(s), ' + fresh.length + ' nouvelle(s) dans le dossier @' + existing.username + '.', 'Collecteur ORVYN'),
+      );
+    },
+    [commit],
+  );
   const resetDemo = useCallback(async () => {
     setReady(false);
     const fresh = await repository.reset();
@@ -155,8 +182,8 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
   }, [repository]);
 
   const value = useMemo<Store>(
-    () => ({ ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, resetDemo }),
-    [ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, resetDemo],
+    () => ({ ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts, resetDemo }),
+    [ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts, resetDemo],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
