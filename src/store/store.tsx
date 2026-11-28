@@ -25,10 +25,18 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
 
   useEffect(() => {
     // Petit délai volontaire : laisse voir les skeleton loaders (le vrai backend sera asynchrone).
-    Promise.all([repository.load(), new Promise((r) => setTimeout(r, 650))]).then(([loaded]) => {
-      setDb(loaded);
-      setReady(true);
-    });
+    let active = true;
+    Promise.all([repository.load(), new Promise((r) => setTimeout(r, 650))])
+      .then(([loaded]) => {
+        if (!active) return;
+        setDb(loaded);
+        setReady(true);
+      })
+      .catch((error) => {
+        console.error('ORVYN: impossible de charger les données distantes', error);
+        if (active) setReady(true);
+      });
+    return () => { active = false; };
   }, [repository]);
 
   const commit = useCallback(
