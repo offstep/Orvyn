@@ -655,6 +655,7 @@ async def telegram_collect_followed(
                 "select": "id,handle,record",
                 "user_id": f"eq.{user_id}",
                 "platform": "eq.telegram",
+                "record->>telegram_id": "is.null",
                 "order": "created_at.asc",
                 "limit": str(body.max_sources),
             },
