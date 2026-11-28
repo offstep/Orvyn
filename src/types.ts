@@ -83,7 +83,6 @@ export interface LogEntry {
   detail: string | null;
   at: string;
   source: string;
-  isDemo: boolean;
 }
 
 export interface Database {
