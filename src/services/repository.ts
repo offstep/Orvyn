@@ -14,7 +14,7 @@ export class SupabaseRepository implements OrvynRepository {
 
   async load(): Promise<Database> {
     const [accountsResult, logsResult, observationsResult] = await Promise.all([
-      this.client.from('tracked_accounts').select('id, handle, case_no, record, created_at, status').eq('user_id', this.userId),
+      this.client.from('tracked_accounts').select('id, handle, case_no, record, created_at, status').eq('user_id', this.userId).filter('record->>telegram_id', 'is', 'null'),
       this.client.from('activity_logs').select('id, account_id, kind, title, detail, at, source').eq('user_id', this.userId).order('at', { ascending: false }),
       this.client.from('observations').select('id, account_id, source_record_id, source_url, content_text, published_at, observed_at, event_type').eq('user_id', this.userId).eq('event_type', 'public_post').order('observed_at', { ascending: false }),
     ]);
