@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import logging
 import os
 import re
 import time
@@ -26,6 +27,7 @@ API_ID = int(os.environ.get("TELEGRAM_API_ID", "0"))
 API_HASH = os.environ.get("TELEGRAM_API_HASH", "")
 ENCRYPTION_KEY = os.environ["SESSION_ENCRYPTION_KEY"].encode()
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data/sessions"))
+logger = logging.getLogger("orvyn.telegram")
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 ALLOWED_ORIGINS = [
     x.strip()
@@ -214,7 +216,9 @@ async def auth_resend(user_id: str = Depends(current_user)):
             status_code=429,
             detail=f"Telegram demande d'attendre {exc.seconds} secondes avant une nouvelle tentative.",
         ) from None
-    except Exception:
+    except Exception as exc:
+        # Log the Telegram RPC error class/message for diagnosis; never log phone, OTP, or session data.
+        logger.warning("Telegram resend failed (%s): %s", type(exc).__name__, str(exc))
         raise HTTPException(
             status_code=502,
             detail="Telegram ne permet pas encore de renvoyer le code. Attends le délai indiqué puis réessaie.",
