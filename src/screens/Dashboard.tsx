@@ -136,7 +136,7 @@ export function Dashboard({ go, openDossier }: { go: (s: Screen) => void; openDo
             <StatCard icon={LuUsers} label="Comptes suivis" value={db.accounts.length} />
             <StatCard icon={LuEye} label="Observations" value={observations} hint="Publications, mentions, changements" />
             <StatCard icon={LuFolderOpen} label="Dossiers ouverts" value={openCases} />
-            <StatCard icon={LuTriangleAlert} label="Alertes" value={alerts.length} />
+            <StatCard icon={LuTriangleAlert} label="Signaux détectés" value={alerts.length} hint="Engagement : ≥ 1 000 vues ou ≥ 3 transferts" />
           </>
         )}
       </div>
@@ -158,7 +158,7 @@ export function Dashboard({ go, openDossier }: { go: (s: Screen) => void; openDo
             </div>
           </section>
           <section className="blk o-4">
-            <SectionTitle>Alertes et événements</SectionTitle>
+            <SectionTitle>Signaux et événements</SectionTitle>
             <div className="card list-card">
               {!ready ? (
                 <div style={{ padding: 18, display: 'grid', gap: 14 }}>
