@@ -1,9 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { LuUsers, LuEye, LuFolderOpen, LuTriangleAlert, LuScrollText, LuSend, LuFileSearch, LuClock, LuActivity, LuShieldAlert, LuArrowRight } from 'react-icons/lu';
-import { ActionRow, CardSkeleton, EmptyState, SectionTitle, Skeleton, StatCard, useToast } from '../components/ui';
+import { LuUsers, LuEye, LuFolderOpen, LuTriangleAlert, LuScrollText, LuSend, LuFileSearch, LuClock, LuActivity, LuShieldAlert, LuArrowRight, LuRefreshCw, LuDatabase } from 'react-icons/lu';
+import { ActionRow, CardSkeleton, EmptyState, SectionTitle, Skeleton, Spinner, StatCard, useToast } from '../components/ui';
 import { useStore } from '../store/store';
 import { STATUS_LABEL, parseUsername, relativeTime } from '../lib';
 import type { LogEntry } from '../types';
+import { supabase } from '../lib/supabase';
+
+const TELEGRAM_API_URL = import.meta.env.VITE_TELEGRAM_API_URL || 'https://orvyn-telegram-api-production.up.railway.app';
 import type { Screen } from '../components/ui';
 
 const KIND_ICON = { observation: LuEye, publication: LuSend, profil: LuActivity, important: LuShieldAlert, systeme: LuClock } as const;
@@ -31,6 +34,7 @@ export function Dashboard({ go, openDossier }: { go: (s: Screen) => void; openDo
   const toast = useToast();
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [collecting, setCollecting] = useState(false);
 
   const start = (e: FormEvent) => {
     e.preventDefault();
@@ -41,6 +45,29 @@ export function Dashboard({ go, openDossier }: { go: (s: Screen) => void; openDo
     setValue('');
     toast(`Dossier ${acc.caseNo} ouvert`);
     openDossier(acc.id);
+  };
+
+  const collectAllPublicSources = async () => {
+    setCollecting(true);
+    try {
+      const { data, error: authError } = await supabase.auth.getSession();
+      if (authError || !data.session?.access_token) throw new Error('Reconnectez-vous à ORVYN pour lancer la collecte.');
+      const response = await fetch(TELEGRAM_API_URL + '/telegram/collect-all', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + data.session.access_token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ max_sources: 50, messages_per_source: 30 }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.detail || 'La collecte générale a échoué.');
+      toast(`Collecte terminée : ${result.posts_saved_or_updated ?? 0} publications · ${result.sources_processed ?? 0} sources`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Impossible de lancer la collecte.');
+    } finally {
+      setCollecting(false);
+    }
   };
 
   const observations = db.accounts.reduce((n, a) => n + a.posts.length + a.mentions.length + a.profileChanges.length, 0);
@@ -80,6 +107,13 @@ export function Dashboard({ go, openDossier }: { go: (s: Screen) => void; openDo
           </button>
         </form>
         <p className={error ? 'hero-hint err' : 'hero-hint'}>{error ?? 'Comptes publics uniquement — aucune donnée privée n’est consultée.'}</p>
+        <div style={{ marginTop: 16, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <button type="button" className="btn light" onClick={() => void collectAllPublicSources()} disabled={collecting}>
+            {collecting ? <Spinner /> : <LuDatabase size={17} />}
+            {collecting ? 'Collecte générale en cours…' : 'Lancer la collecte générale'}
+          </button>
+          <span className="hero-hint">Toutes les sources publiques accessibles, sans sélection manuelle.</span>
+        </div>
       </section>
 
       <SectionTitle>Vue d'ensemble</SectionTitle>
