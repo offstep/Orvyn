@@ -30,13 +30,15 @@ function DossierBody({ accountId }: { accountId: string }) {
   const { db, markViewed } = useStore();
   const close = useModalClose();
   const account = db.accounts.find((a) => a.id === accountId);
-  const [opened, setOpened] = useState(true);
+  const [opened, setOpened] = useState(false);
   const [tab, setTab] = useState<TabId>('identity');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     markViewed(accountId);
-  }, [accountId, markViewed]);
+    const t = setTimeout(() => setLoading(false), 650);
+    return () => clearTimeout(t);
+  }, [accountId]);
 
   const switchTab = (id: TabId) => {
     if (id === tab) return;
@@ -45,17 +47,7 @@ function DossierBody({ accountId }: { accountId: string }) {
     setTimeout(() => setLoading(false), 260);
   };
 
-  if (!account) {
-    return (
-      <div className="dossier dossier-missing" role="alert">
-        <div className="dossier-missing-content">
-          <strong>Dossier introuvable</strong>
-          <p>Le compte sélectionné n’est plus présent dans les données chargées. Fermez cette fenêtre puis actualisez la liste des comptes.</p>
-          <button className="btn primary" onClick={close}>Fermer</button>
-        </div>
-      </div>
-    );
-  }
+  if (!account) return null;
 
   return (
     <div className={cx('dossier', opened && 'is-open')}>
@@ -82,6 +74,7 @@ function DossierBody({ accountId }: { accountId: string }) {
           </div>
         </div>
 
+        <div className="dossier-body">
         <div className="tabs" role="tablist" aria-label="Sections du dossier">
           {TABS.map((t) => (
             <button key={t.id} role="tab" aria-selected={tab === t.id} className={cx('tab', tab === t.id && 'active')} onClick={() => switchTab(t.id)} tabIndex={opened ? 0 : -1}>
@@ -107,6 +100,7 @@ function DossierBody({ accountId }: { accountId: string }) {
               {tab === 'analysis' && <AnalysisTab account={account} />}
             </div>
           )}
+        </div>
         </div>
       </div>
 

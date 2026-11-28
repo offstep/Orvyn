@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { supabase } from './lib/supabase';
 import { LuShieldCheck, LuRefreshCw, LuBell } from 'react-icons/lu';
 import { BottomNav, EmptyState, Header, Modal, ModalHeader, ToastProvider, useToast, type Screen } from './components/ui';
 import { AddAccountModal, ConfirmDeleteModal } from './components/AccountModals';
@@ -7,7 +6,6 @@ import { Dashboard, LogRow } from './screens/Dashboard';
 import { AccountsScreen } from './screens/Accounts';
 import { CasesScreen } from './screens/Cases';
 import { JournalScreen } from './screens/Journal';
-import { SearchScreen } from './screens/Search';
 import { Dossier } from './investigation/Dossier';
 import { useStore } from './store/store';
 import type { TgAccount } from './types';
@@ -40,7 +38,6 @@ function Shell() {
         {screen === 'accounts' && <AccountsScreen onAdd={() => setAdding(true)} onOpen={open} onDelete={setDeleting} />}
         {screen === 'cases' && <CasesScreen onOpen={open} onAdd={() => setAdding(true)} />}
         {screen === 'journal' && <JournalScreen onOpen={open} />}
-        {screen === 'search' && <SearchScreen />}
       </main>
       <BottomNav screen={screen} onChange={setScreen} />
 
@@ -77,9 +74,9 @@ function Shell() {
       )}
       {panel === 'session' && (
         <Modal onClose={() => setPanel(null)} label="Session">
-          <ModalHeader title="Session sécurisée" subtitle="Espace ORVYN synchronisé avec Supabase" />
-          <p className="note"><LuShieldCheck size={16} /> Vos dossiers et votre journal sont enregistrés dans votre espace Supabase privé et synchronisés avec votre compte.</p>
-          <p className="note">ORVYN ne consulte que des informations publiques Telegram. Le collecteur automatique n’est pas encore activé ; aucune donnée privée ou activité cachée n’est récupérée.</p>
+          <ModalHeader title="Session locale" subtitle="Prototype front-end ORVYN" />
+          <p className="note"><LuShieldCheck size={16} /> Mode démonstration : les données sont stockées uniquement dans ce navigateur. Supabase et le collecteur Telegram ne sont pas encore connectés.</p>
+          <p className="note">ORVYN ne consulte que des informations publiques Telegram. Messages privés, connexions et statuts masqués sont hors de portée et ne sont jamais simulés.</p>
           <div className="modal-actions">
             <button
               className="btn ghost"
@@ -87,12 +84,11 @@ function Shell() {
                 await resetDemo();
                 setPanel(null);
                 setDossierId(null);
-                toast('Espace rechargé depuis Supabase');
+                toast('Données de démonstration réinitialisées');
               }}
             >
-              <LuRefreshCw size={16} /> Actualiser les données
+              <LuRefreshCw size={16} /> Réinitialiser la démo
             </button>
-            <button className="btn ghost" onClick={async () => { await supabase.auth.signOut(); }}>Se déconnecter</button>
           </div>
         </Modal>
       )}

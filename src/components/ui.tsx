@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode, type MouseEventHandler } from 'react';
-import { createPortal } from 'react-dom';
-import { LuBell, LuUserRound, LuX, LuChevronRight, LuCheck, LuHouse, LuUsers, LuFolderOpen, LuScrollText, LuSearch } from 'react-icons/lu';
+import { LuBell, LuUserRound, LuX, LuChevronRight, LuCheck, LuHouse, LuUsers, LuFolderOpen, LuScrollText } from 'react-icons/lu';
 import type { IconType } from 'react-icons';
 import { initialOf } from '../lib';
 import type { TgAccount } from '../types';
@@ -28,13 +27,12 @@ export function Header({ onBell, onUser, unread }: { onBell: () => void; onUser:
 }
 
 /* ───────────── Navigation flottante (capsule) ───────────── */
-export type Screen = 'home' | 'accounts' | 'cases' | 'journal' | 'search';
+export type Screen = 'home' | 'accounts' | 'cases' | 'journal';
 const NAV: { id: Screen; label: string; Icon: IconType }[] = [
   { id: 'home', label: 'Accueil', Icon: LuHouse },
   { id: 'accounts', label: 'Comptes', Icon: LuUsers },
   { id: 'cases', label: 'Dossiers', Icon: LuFolderOpen },
   { id: 'journal', label: 'Journal', Icon: LuScrollText },
-  { id: 'search', label: 'Recherche', Icon: LuSearch },
 ];
 
 export function BottomNav({ screen, onChange }: { screen: Screen; onChange: (s: Screen) => void }) {
@@ -177,13 +175,12 @@ export function Modal({
       document.body.style.overflow = prev;
     };
   }, []);
-  return createPortal(
-    <div className={cx('modal-root', `modal-root-${variant}`, closing && 'closing')} onMouseDown={(e) => e.target === e.currentTarget && close()}>
+  return (
+    <div className={cx('modal-root', closing && 'closing')} onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className={cx('modal', `modal-${variant}`)} role="dialog" aria-modal="true" aria-label={label}>
         <ModalCtx.Provider value={close}>{children}</ModalCtx.Provider>
       </div>
-    </div>,
-    document.body,
+    </div>
   );
 }
 const ModalCtx = createContext<() => void>(() => {});

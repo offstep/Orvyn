@@ -1,31 +1,9 @@
-import { useState } from 'react';
-import { LuSend, LuAtSign, LuActivity, LuRefreshCw } from 'react-icons/lu';
+import { LuSend, LuAtSign, LuActivity } from 'react-icons/lu';
 import { NoData, Section } from '../shared';
 import { UNAVAILABLE, formatDate, hourHistogram, postingFrequency } from '../../lib';
 import type { TgAccount } from '../../types';
-import { useStore } from '../../store/store';
-import { useToast } from '../../components/ui';
-import { supabase } from '../../lib/supabase';
-import { collectTelegramPublicChannel } from '../../services/telegram-public';
 
 export function SignalsTab({ account: a }: { account: TgAccount }) {
-  const { applyCollectedPosts } = useStore();
-  const toast = useToast();
-  const [collecting, setCollecting] = useState(false);
-  const [collectError, setCollectError] = useState<string | null>(null);
-  const collect = async () => {
-    setCollecting(true);
-    setCollectError(null);
-    try {
-      const result = await collectTelegramPublicChannel(supabase, a.id, a.username);
-      applyCollectedPosts(a.id, result.posts.map((post) => ({ id: post.id, at: post.publishedAt ?? result.collectedAt, excerpt: post.excerpt, url: post.url })), result.profile, result.collectedAt);
-      toast('Collecte terminée : ' + result.counts.found + ' publication(s), ' + result.counts.inserted + ' nouvelle(s) observation(s).');
-    } catch (error) {
-      setCollectError(error instanceof Error ? error.message : 'La collecte a échoué.');
-    } finally {
-      setCollecting(false);
-    }
-  };
   const posts = [...a.posts].sort((x, y) => +new Date(y.at) - +new Date(x.at));
   const freq = postingFrequency(a.posts);
   const hist = hourHistogram(a.posts);
@@ -33,13 +11,6 @@ export function SignalsTab({ account: a }: { account: TgAccount }) {
   const empty = a.posts.length === 0 && a.mentions.length === 0 && a.profileChanges.length === 0;
   return (
     <>
-      <div className="section-title">
-        <div><h2>Collecte des sources publiques</h2><p className="muted-text">Aperçu public Telegram · canaux et groupes</p></div>
-        <button className="btn ghost small" onClick={collect} disabled={collecting}>
-          <LuRefreshCw size={16} className={collecting ? 'spin' : ''} /> {collecting ? 'Collecte…' : 'Actualiser'}
-        </button>
-      </div>
-      {collectError && <p className="auth-error" role="alert">{collectError}</p>}
       {empty && <NoData account={a} what="Signaux et activité" />}
       <div className="tiles">
         <div className="tile"><span>Publications observées</span><strong>{a.posts.length}</strong></div>
@@ -64,6 +35,7 @@ export function SignalsTab({ account: a }: { account: TgAccount }) {
         )}
       </Section>
 
+      <div className="d-grid">
       <Section title="Publications publiques">
         {posts.length === 0 ? (
           <p className="muted-text">Indisponible — aucune publication collectée.</p>
@@ -100,6 +72,7 @@ export function SignalsTab({ account: a }: { account: TgAccount }) {
         )}
       </Section>
 
+      </div>
       <Section title="Évolution des informations disponibles">
         {a.profileChanges.length === 0 ? (
           <p className="muted-text">Aucun changement de profil public observé.</p>

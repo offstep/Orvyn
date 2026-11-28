@@ -33,7 +33,7 @@ h1, h2, h3, h4, p { margin: 0; }
 .muted { color: var(--ink-3) !important; font-style: italic; }
 .muted-text { color: var(--ink-3); font-size: 14px; line-height: 1.5; }
 
-.app { min-height: 100dvh; padding-bottom: 130px; }
+.app { min-height: 100vh; min-height: 100dvh; padding-bottom: 130px; }
 
 /* ───── Header ───── */
 .header { background: var(--black); border-radius: 0 0 40px 40px; padding: calc(env(safe-area-inset-top) + 22px) 20px 78px; position: relative; }
@@ -202,11 +202,11 @@ h1, h2, h3, h4, p { margin: 0; }
 .nav-item:not(.active):hover { color: var(--ink); }
 
 /* ───── Modales ───── */
-.modal-root { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 16px; background: rgba(10, 10, 24, 0.42); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); animation: fadeIn 0.25s ease both; }
+.modal-root { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 100; display: grid; place-items: center; padding: 16px; background: rgba(10, 10, 24, 0.42); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); animation: fadeIn 0.25s ease both; }
 .modal-root.closing { animation: fadeOut 0.18s ease both; }
 @keyframes fadeIn { from { opacity: 0; } }
 @keyframes fadeOut { to { opacity: 0; } }
-.modal { width: 100%; background: #fff; border-radius: 32px; box-shadow: var(--shadow-lg); animation: modalIn 0.38s var(--ease) both; max-height: calc(100dvh - 32px); overflow: auto; }
+.modal { width: 100%; background: #fff; border-radius: 32px; box-shadow: var(--shadow-lg); animation: modalIn 0.38s var(--ease) both; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow: auto; }
 .modal-root.closing .modal { transform: scale(0.97) translateY(8px); transition: transform 0.18s; }
 @keyframes modalIn { from { opacity: 0; transform: translateY(24px) scale(0.97); } }
 .modal-center { max-width: 460px; padding: 24px; }
@@ -230,11 +230,10 @@ h1, h2, h3, h4, p { margin: 0; }
 @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 14px); } }
 
 /* ───── DOSSIER ───── */
-.modal-dossier { max-width: 920px; height: min(860px, calc(100dvh - 32px)); padding: 0; overflow: hidden; background: transparent; box-shadow: none; perspective: 1800px; animation: dossierIn 0.55s var(--ease) both; }
-@keyframes dossierIn { from { opacity: 0; transform: translateY(40px) scale(0.94) rotateX(6deg); } }
-.dossier { position: relative; height: 100%; border-radius: 32px; background: #fff; box-shadow: var(--shadow-lg); transform-style: preserve-3d; }
-.dossier-inner { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; border-radius: 32px; overflow: hidden; background: #fbfbfd; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.25s ease, visibility 0.25s ease; }
-.dossier.is-open .dossier-inner { opacity: 1; visibility: visible; pointer-events: auto; }
+.modal-dossier { max-width: 920px; height: calc(100vh - 32px); height: calc(100dvh - 32px); max-height: 860px; min-height: 420px; padding: 0; overflow: hidden; background: transparent; box-shadow: none; animation: dossierIn 0.5s var(--ease) both; }
+@keyframes dossierIn { from { opacity: 0; transform: translateY(40px) scale(0.95); } }
+.dossier { position: relative; height: 100%; min-height: 420px; border-radius: 32px; background: #fff; box-shadow: var(--shadow-lg); overflow: hidden; }
+.dossier-inner { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; border-radius: 32px; overflow: hidden; background: #fbfbfd; }
 .dossier-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px 12px 18px; background: #fff; border-bottom: 1px solid var(--line); }
 .dossier-bar-id { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .dossier-bar-id > div { min-width: 0; }
@@ -253,8 +252,8 @@ h1, h2, h3, h4, p { margin: 0; }
 .fade-in { animation: fadeUp 0.4s var(--ease) both; }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } }
 
-.cover { position: absolute; inset: 0; z-index: 3; transform-origin: left center; transition: opacity 0.28s ease, transform 0.28s ease, visibility 0.28s ease; border-radius: 32px; backface-visibility: hidden; display: flex; flex-direction: column; padding-top: 30px; }
-.cover.open { transform: translateX(-12px); opacity: 0; visibility: hidden; pointer-events: none; }
+.cover { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 3; transform-origin: left center; transition: transform 0.9s var(--ease), opacity 0.5s 0.35s; border-radius: 32px; display: flex; flex-direction: column; padding-top: 30px; }
+.cover.open { transform: perspective(1600px) rotateY(-112deg); opacity: 0; pointer-events: none; }
 .cover-tab { position: absolute; top: 0; left: 36px; height: 34px; padding: 0 22px; display: inline-flex; align-items: center; background: #e6dcc0; border-radius: 16px 16px 0 0; font-family: var(--mono); font-weight: 600; font-size: 13px; color: #5c5030; letter-spacing: 0.02em; }
 .cover-paper { position: relative; flex: 1; overflow-y: auto; border-radius: 12px 32px 32px 32px; padding: 34px 26px 26px; background: repeating-linear-gradient(180deg, transparent 0 35px, rgba(120, 100, 50, 0.07) 35px 36px), linear-gradient(180deg, #f5eed9, #efe6cb); display: flex; flex-direction: column; align-items: center; text-align: center; box-shadow: inset 0 0 0 1px rgba(120, 100, 50, 0.15); }
 .cover-close { position: absolute; top: 14px; right: 14px; background: rgba(255, 255, 255, 0.7) !important; }
@@ -360,7 +359,7 @@ h1, h2, h3, h4, p { margin: 0; }
   .account-grid { grid-template-columns: repeat(2, 1fr); }
   .folder-grid { grid-template-columns: repeat(2, 1fr); gap: 34px 22px; }
   .hero-card { max-width: 720px; margin-left: auto; margin-right: auto; }
-  .modal-dossier { height: min(820px, calc(100dvh - 48px)); }
+  .modal-dossier { height: calc(100vh - 48px); height: calc(100dvh - 48px); max-height: 820px; }
   .tab-panel { padding: 24px 28px 36px; }
   .tiles { gap: 14px; }
 }
@@ -375,7 +374,7 @@ h1, h2, h3, h4, p { margin: 0; }
   .cover-field { flex-direction: column; gap: 2px; }
   .cover-field dt { width: auto; }
   .modal-root { padding: 8px; }
-  .modal-dossier { height: calc(100dvh - 16px); max-height: none; }
+  .modal-dossier { height: calc(100vh - 16px); height: calc(100dvh - 16px); max-height: none; }
   .logo { font-size: 27px; }
   .dossier-bar .btn.small { padding: 0 11px; }
 }
@@ -387,97 +386,42 @@ h1, h2, h3, h4, p { margin: 0; }
 .dossier-bar-id strong { overflow-wrap: anywhere; word-break: normal; }
 .dossier-bar-id .badge { margin-top: 4px; }
 @media (max-width: 460px) { .hide-sm { display: none; } .dossier-bar .btn.small { width: 42px; height: 42px; padding: 0; } }
-\n\n/* ───── Authentification Supabase ───── */\n.auth-screen { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--bg); }\n.auth-card { width: min(100%, 480px); padding: 38px 30px; display: grid; justify-items: start; gap: 18px; }\n.auth-brand { font-size: 32px; font-weight: 900; font-style: italic; letter-spacing: -0.05em; }\n.auth-kicker { color: var(--violet); font-size: 11px; font-weight: 800; letter-spacing: .14em; }\n.auth-card h1 { font-size: clamp(30px, 7vw, 42px); line-height: 1.05; letter-spacing: -.045em; }\n.auth-copy { color: var(--ink-2); line-height: 1.65; font-size: 15px; }\n.auth-button { width: 100%; margin-top: 6px; }\n.auth-foot { color: var(--ink-3); font-size: 12px; line-height: 1.5; }\n.auth-error { color: var(--red); font-size: 13px; overflow-wrap: anywhere; }\n
 
-/* ───── Correctif robuste : fenêtre du dossier sur mobile et desktop ───── */
-.modal-root:has(.dossier) {
-  z-index: 1000;
-}
-.modal-dossier {
-  display: block !important;
-  position: relative;
-  width: min(920px, 100%);
-  height: calc(100dvh - 32px) !important;
-  min-height: min(520px, calc(100dvh - 32px));
-  max-height: calc(100dvh - 32px) !important;
-  overflow: hidden !important;
-  background: #fff !important;
-}
-.dossier {
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-height: inherit;
-  overflow: hidden;
-  background: #fff;
-}
-.dossier > .cover {
-  background: #f5eed9;
-}
-@media (max-width: 460px) {
-  .modal-root:has(.dossier) { padding: 8px; }
-  .modal-dossier {
-    height: calc(100dvh - 16px) !important;
-    min-height: calc(100dvh - 16px);
-    max-height: calc(100dvh - 16px) !important;
-    border-radius: 24px;
-  }
-  .dossier { border-radius: 24px; }
-  .dossier > .cover, .dossier-inner { border-radius: 24px; }
-}
+/* ───── Disposition améliorée ───── */
+.see-all { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 600; color: var(--violet); padding: 6px 4px; }
+.dash-grid, .dash-main, .dash-side { display: flex; flex-direction: column; }
+.dash-main, .dash-side { display: contents; }
+.dash-grid { gap: 0; }
+.o-1 { order: 1; } .o-2 { order: 2; } .o-3 { order: 3; } .o-4 { order: 4; } .o-5 { order: 5; } .o-6 { order: 6; }
+.dash-grid .stack { margin-top: 26px; }
+.chart-card { padding: 18px 18px 14px; }
+.bars14 { display: grid; grid-template-columns: repeat(14, 1fr); gap: 5px; height: 96px; align-items: end; }
+.bar-col { height: 100%; display: flex; align-items: flex-end; background: #f3f3f8; border-radius: 6px; overflow: hidden; }
+.bar-col i { display: block; width: 100%; border-radius: 6px; background: #d8d8e4; transform-origin: bottom; animation: grow 0.7s var(--ease) both; }
+.bar-col i.on { background: var(--violet); }
+.status-card { padding: 14px 18px; display: grid; gap: 12px; }
+.status-line { display: grid; grid-template-columns: 96px 1fr 24px; align-items: center; gap: 12px; }
+.status-line b { text-align: right; font-size: 14px; }
+.status-line .status { justify-self: start; }
+.status-track { height: 8px; border-radius: 6px; background: #eef0f5; overflow: hidden; }
+.status-track i { display: block; height: 100%; border-radius: 6px; background: var(--black); transition: width 0.6s var(--ease); }
+.d-grid { display: block; }
+.dossier-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
-/* ORVYN — ouverture directe et prioritaire du contenu du dossier */
-.modal-root-dossier {
-  z-index: 2000 !important;
+@media (min-width: 1000px) {
+  .dash-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 0 26px; align-items: start; }
+  .dash-main, .dash-side { display: flex; flex-direction: column; }
+  .dash-side .stack { grid-template-columns: 1fr; margin-top: 34px; }
+  .dash-side .violet-card { margin-top: 34px; }
+  .dash-main .blk:first-child .section-title { margin-top: 34px; }
 }
-.modal-root-dossier .modal-dossier {
-  display: block !important;
-  position: relative !important;
-  width: min(920px, 100%) !important;
-  height: calc(100dvh - 24px) !important;
-  max-height: calc(100dvh - 24px) !important;
-  min-height: 0 !important;
-  padding: 0 !important;
-  overflow: hidden !important;
-  background: #fff !important;
-  opacity: 1 !important;
-  visibility: visible !important;
-  transform: none !important;
+@media (min-width: 720px) {
+  .d-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; align-items: start; }
 }
-.modal-root-dossier .dossier {
-  display: block !important;
-  position: relative !important;
-  width: 100% !important;
-  height: 100% !important;
-  min-height: 0 !important;
-  overflow: hidden !important;
-  background: #fbfbfd !important;
+@media (min-width: 900px) {
+  .dossier-body { flex-direction: row; }
+  .dossier-body .tabs { flex-direction: column; overflow: visible; width: 246px; flex: none; border-bottom: 0; border-right: 1px solid var(--line); padding: 18px 14px; gap: 6px; }
+  .dossier-body .tab { height: 48px; text-align: left; border-radius: 16px; padding: 0 16px; width: 100%; }
+  .dossier-body .tab-panel { flex: 1; min-width: 0; }
 }
-.modal-root-dossier .dossier-inner {
-  display: flex !important;
-  position: absolute !important;
-  inset: 0 !important;
-  z-index: 10 !important;
-  width: 100% !important;
-  height: 100% !important;
-  flex-direction: column !important;
-  opacity: 1 !important;
-  visibility: visible !important;
-  pointer-events: auto !important;
-  transform: none !important;
-  background: #fbfbfd !important;
-}
-.modal-root-dossier .dossier > .cover {
-  display: none !important;
-}
-@media (max-width: 460px) {
-  .modal-root-dossier { padding: 8px !important; }
-  .modal-root-dossier .modal-dossier {
-    width: 100% !important;
-    height: calc(100dvh - 16px) !important;
-    max-height: calc(100dvh - 16px) !important;
-    border-radius: 24px !important;
-  }
-  .modal-root-dossier .dossier,
-  .modal-root-dossier .dossier-inner { border-radius: 24px !important; }
-}
+.dossier-bar-id .badge { margin: 4px 0 0 0; display: flex; width: fit-content; }

@@ -25,6 +25,7 @@ export function IdentityTab({ account: a }: { account: TgAccount }) {
         </div>
       </div>
       {nothing && <NoData account={a} what="Identité publique" />}
+      <div className="d-grid">
       <Section title="Profil public">
         <dl className="fields">
           <Field label="Username">@{a.username}</Field>
@@ -39,6 +40,7 @@ export function IdentityTab({ account: a }: { account: TgAccount }) {
           <Field label="N° d'affaire"><span className="mono">{a.caseNo}</span></Field>
         </dl>
       </Section>
+      </div>
       <Section title="Liens publics associés">
         {a.links.length === 0 ? (
           <p className="muted-text">Indisponible — aucun lien public associé n'a été collecté.</p>

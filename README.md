@@ -1,3 +1,3 @@
-# ORVYN — front-end
+# ORVYN
 npm install && npm run dev
-Prototype React + TypeScript. Données locales (localStorage). Voir src/services/ pour brancher Supabase et le collecteur Telegram.
+Deploy GitHub Pages: npm run build, publier le dossier dist/ (base ./ deja configure).
