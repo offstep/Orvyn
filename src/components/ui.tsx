@@ -113,8 +113,6 @@ export function Avatar({ account, size = 48 }: { account: Pick<TgAccount, 'displ
   );
 }
 
-export const DemoBadge = () => <span className="badge badge-demo">Démo · fictif</span>;
-
 /* ───────────── Skeleton / empty ───────────── */
 export const Skeleton = ({ h = 16, w = '100%', r = 10, style }: { h?: number; w?: number | string; r?: number; style?: React.CSSProperties }) => (
   <span className="skeleton" style={{ height: h, width: w, borderRadius: r, ...style }} />

@@ -46,9 +46,7 @@ export function NoData({ account, what }: { account: TgAccount; what: string }) 
       <LuInfo size={18} />
       <p>
         <strong>{what} : {UNAVAILABLE.toLowerCase()}.</strong>{' '}
-        {account.isDemo
-          ? 'Ce compte de démonstration ne contient pas cette information.'
-          : 'Aucune collecte n’est connectée : ORVYN n’affiche que des données réellement observées. Vous pouvez compléter ce dossier manuellement.'}
+        Aucune collecte n’est connectée : ORVYN n’affiche que des données réellement observées. Vous pouvez compléter ce dossier manuellement.
       </p>
     </div>
   );

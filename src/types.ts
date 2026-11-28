@@ -66,7 +66,6 @@ export interface TgAccount {
   openedAt: string;
   lastViewedAt: string | null;
   status: CaseStatus;
-  isDemo: boolean;
   links: string[];
   posts: Post[];
   mentions: Mention[];
@@ -84,7 +83,6 @@ export interface LogEntry {
   detail: string | null;
   at: string;
   source: string;
-  isDemo: boolean;
 }
 
 export interface Database {

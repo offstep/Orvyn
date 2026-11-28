@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { LuX, LuLock, LuExternalLink, LuBookOpen } from 'react-icons/lu';
-import { Avatar, DemoBadge, Modal, Skeleton, cx, useModalClose } from '../components/ui';
+import { Avatar, Modal, Skeleton, cx, useModalClose } from '../components/ui';
 import { useStore } from '../store/store';
 import { STATUS_LABEL, UNAVAILABLE, formatDate, profileUrl } from '../lib';
 import { IdentityTab } from './tabs/IdentityTab';
@@ -61,7 +61,6 @@ function DossierBody({ accountId }: { accountId: string }) {
               <small>
                 {account.caseNo} · {STATUS_LABEL[account.status]}
               </small>
-              {account.isDemo && <DemoBadge />}
             </div>
           </div>
           <div className="dossier-bar-actions">
@@ -134,7 +133,6 @@ function DossierBody({ accountId }: { accountId: string }) {
             <CoverField label="Statut" value={<span className={`status s-${account.status}`}>{STATUS_LABEL[account.status]}</span>} />
           </dl>
 
-          {account.isDemo && <p className="cover-demo">Dossier de démonstration — données entièrement fictives.</p>}
           <button className="btn primary big" onClick={() => setOpened(true)} autoFocus>
             Ouvrir le dossier
           </button>
