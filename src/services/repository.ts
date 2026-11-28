@@ -106,7 +106,12 @@ export class SupabaseRepository implements OrvynRepository {
     return { version: 1, counter, accounts, log: logs };
   }
 
-  async save(db: Database): Promise<void> {
+  save(db: Database): Promise<void> {
+    this.saveQueue = this.saveQueue.catch(() => undefined).then(() => this.persist(db));
+    return this.saveQueue;
+  }
+
+  private async persist(db: Database): Promise<void> {
     const accountRows = db.accounts.filter((account) => !account.isDemo).map((account) => ({
       id: account.id,
       user_id: this.userId,
