@@ -47,7 +47,17 @@ function DossierBody({ accountId }: { accountId: string }) {
     setTimeout(() => setLoading(false), 260);
   };
 
-  if (!account) return null;
+  if (!account) {
+    return (
+      <div className="dossier dossier-missing" role="alert">
+        <div className="dossier-missing-content">
+          <strong>Dossier introuvable</strong>
+          <p>Le compte sélectionné n’est plus présent dans les données chargées. Fermez cette fenêtre puis actualisez la liste des comptes.</p>
+          <button className="btn primary" onClick={close}>Fermer</button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={cx('dossier', opened && 'is-open')}>
