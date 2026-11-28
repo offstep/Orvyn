@@ -12,7 +12,6 @@ interface Store {
   addEvidence: (id: string, e: Omit<Evidence, 'id' | 'collectedAt'>) => void;
   addTimelineEvent: (id: string, e: Pick<TimelineEvent, 'title' | 'detail' | 'at'>) => void;
   applyCollectedPosts: (id: string, posts: Array<{ id: string; at: string; excerpt: string; url: string | null }>, profile: { title: string | null; description: string | null }) => void;
-  resetDemo: () => Promise<void>;
 }
 
 const empty: Database = { version: 1, counter: 0, accounts: [], log: [] };
@@ -48,7 +47,6 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
     detail,
     at: new Date().toISOString(),
     source,
-    isDemo: false,
   });
 
   const addAccount = useCallback(
@@ -68,7 +66,6 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
         openedAt: now,
         lastViewedAt: null,
         status: 'ouvert',
-        isDemo: false,
         links: [],
         posts: [],
         mentions: [],
@@ -155,15 +152,8 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
     [commit],
   );
 
-  const resetDemo = useCallback(async () => {
-    setReady(false);
-    const fresh = await repository.reset();
-    setDb(fresh);
-    setReady(true);
-  }, [repository]);
-
   const value = useMemo<Store>(
-    () => ({ ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts, resetDemo }),
+    () => ({ ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts }),
     [ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts, resetDemo],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
