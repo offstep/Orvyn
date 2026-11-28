@@ -147,7 +147,8 @@ export class SupabaseRepository implements OrvynRepository {
       }
     }
 
-    // Les entrées dérivées des observations sont recalculées à chaque chargement et ne sont pas écrites en UUID dans activity_logs.\n    const logs = db.log.filter((entry) => !entry.id.startsWith('derived:') && (!entry.accountId || accountIds.has(entry.accountId)));
+    // Les entrées dérivées des observations sont recalculées à chaque chargement et ne sont pas écrites en UUID dans activity_logs.
+    const logs = db.log.filter((entry) => !entry.id.startsWith('derived:') && (!entry.accountId || accountIds.has(entry.accountId)));
     const logRows = logs.map((entry) => ({
       id: entry.id,
       user_id: this.userId,
