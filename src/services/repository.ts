@@ -92,6 +92,7 @@ export class SupabaseRepository implements OrvynRepository {
       detail: entry.detail,
       at: entry.at,
       source: entry.source,
+      is_demo: false,
     }));
     if (logRows.length) {
       const { error } = await this.client.from('activity_logs').upsert(logRows, { onConflict: 'id' });
