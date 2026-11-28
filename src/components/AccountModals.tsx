@@ -105,7 +105,7 @@ function DeleteBody({ account, onConfirm }: { account: TgAccount; onConfirm: () 
       </div>
       <p className="note danger">
         <LuLock size={16} />
-        Le dossier, la chronologie, les éléments de preuve et les entrées du journal associées seront supprimés de cet appareil.
+        Le dossier, la chronologie, les éléments de preuve et les entrées du journal associées seront supprimés de votre espace ORVYN.
       </p>
       <div className="modal-actions">
         <button className="btn ghost" onClick={close}>
