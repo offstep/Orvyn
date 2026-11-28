@@ -5,6 +5,5 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY main.py .
 RUN useradd --create-home --uid 10001 appuser && mkdir -p /data/sessions && chown -R appuser:appuser /data
-USER appuser
 EXPOSE 8000
-CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "mkdir -p /data/sessions && chown -R appuser:appuser /data && exec su -s /bin/sh appuser -c 'uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}'"]
