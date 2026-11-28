@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState } from 'react';\nimport { supabase } from './lib/supabase';
 import { LuShieldCheck, LuRefreshCw, LuBell } from 'react-icons/lu';
 import { BottomNav, EmptyState, Header, Modal, ModalHeader, ToastProvider, useToast, type Screen } from './components/ui';
 import { AddAccountModal, ConfirmDeleteModal } from './components/AccountModals';
@@ -74,9 +74,9 @@ function Shell() {
       )}
       {panel === 'session' && (
         <Modal onClose={() => setPanel(null)} label="Session">
-          <ModalHeader title="Session locale" subtitle="Prototype front-end ORVYN" />
-          <p className="note"><LuShieldCheck size={16} /> Mode démonstration : les données sont stockées uniquement dans ce navigateur. Supabase et le collecteur Telegram ne sont pas encore connectés.</p>
-          <p className="note">ORVYN ne consulte que des informations publiques Telegram. Messages privés, connexions et statuts masqués sont hors de portée et ne sont jamais simulés.</p>
+          <ModalHeader title="Session sécurisée" subtitle="Espace ORVYN synchronisé avec Supabase" />
+          <p className="note"><LuShieldCheck size={16} /> Vos dossiers et votre journal sont enregistrés dans votre espace Supabase privé et synchronisés avec votre compte.</p>
+          <p className="note">ORVYN ne consulte que des informations publiques Telegram. Le collecteur automatique n’est pas encore activé ; aucune donnée privée ou activité cachée n’est récupérée.</p>
           <div className="modal-actions">
             <button
               className="btn ghost"
@@ -84,10 +84,10 @@ function Shell() {
                 await resetDemo();
                 setPanel(null);
                 setDossierId(null);
-                toast('Données de démonstration réinitialisées');
+                toast('Espace rechargé depuis Supabase');
               }}
             >
-              <LuRefreshCw size={16} /> Réinitialiser la démo
+              <LuRefreshCw size={16} /> Actualiser les données
             </button>
           </div>
         </Modal>
