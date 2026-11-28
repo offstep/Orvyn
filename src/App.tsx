@@ -6,16 +6,19 @@ import { Dashboard, LogRow } from './screens/Dashboard';
 import { AccountsScreen } from './screens/Accounts';
 import { CasesScreen } from './screens/Cases';
 import { JournalScreen } from './screens/Journal';
+import { SearchScreen } from './screens/Search';
+import { supabase } from './lib/supabase';
 import { Dossier } from './investigation/Dossier';
 import { useStore } from './store/store';
 import type { TgAccount } from './types';
 
 export default function App() {
-  return (
-    <ToastProvider>
-      <Shell />
-    </ToastProvider>
-  );
+  const [session, setSession] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  useState(() => { supabase.auth.getSession().then(({ data }) => { setSession(data.session); setLoading(false); }); const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s)); return () => data.subscription.unsubscribe(); });
+  if (loading) return <div className="auth-screen"><div className="auth-card"><div className="logo">ORVYN</div><p>Initialisation de l'espace sécurisé…</p></div></div>;
+  if (!session?.user) return <div className="auth-screen"><div className="auth-card"><div className="logo">ORVYN</div><div className="eyebrow">TELEGRAM INTELLIGENCE</div><h1>Voir les signaux.<br/><em>Comprendre le contexte.</em></h1><p>Accédez à votre espace d'observation des sources publiques.</p><button className="btn primary" onClick={() => supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + window.location.pathname } })}>Continuer avec Google</button><div className="note"><LuShieldCheck size={16}/> Sources publiques uniquement.</div></div></div>;
+  return <ToastProvider><Shell /></ToastProvider>;
 }
 
 function Shell() {
@@ -38,6 +41,7 @@ function Shell() {
         {screen === 'accounts' && <AccountsScreen onAdd={() => setAdding(true)} onOpen={open} onDelete={setDeleting} />}
         {screen === 'cases' && <CasesScreen onOpen={open} onAdd={() => setAdding(true)} />}
         {screen === 'journal' && <JournalScreen onOpen={open} />}
+        {screen === 'search' && <SearchScreen />}
       </main>
       <BottomNav screen={screen} onChange={setScreen} />
 
@@ -75,9 +79,9 @@ function Shell() {
       {panel === 'session' && (
         <Modal onClose={() => setPanel(null)} label="Session">
           <ModalHeader title="Session locale" subtitle="Prototype front-end ORVYN" />
-          <p className="note"><LuShieldCheck size={16} /> Mode démonstration : les données sont stockées uniquement dans ce navigateur. Supabase et le collecteur Telegram ne sont pas encore connectés.</p>
+          <p className="note"><LuShieldCheck size={16} /> Authentification Google active via Supabase. Les données d'investigation locales restent dans ce navigateur tant que le stockage distant n'est pas branché.</p>
           <p className="note">ORVYN ne consulte que des informations publiques Telegram. Messages privés, connexions et statuts masqués sont hors de portée et ne sont jamais simulés.</p>
-          <div className="modal-actions">
+          <div className="modal-actions"><button className="btn ghost" onClick={async () => { await supabase.auth.signOut(); setPanel(null); }}>Se déconnecter</button>
             <button
               className="btn ghost"
               onClick={async () => {
