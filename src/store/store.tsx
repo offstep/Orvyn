@@ -34,7 +34,7 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
   const commit = useCallback(
     (next: Database) => {
       setDb(next);
-      void repository.save(next);
+      void repository.save(next).catch((error) => {\n        console.error('ORVYN: échec de synchronisation avec Supabase', error);\n      });
     },
     [repository],
   );
@@ -56,7 +56,7 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
       const now = new Date().toISOString();
       const counter = cur.counter + 1;
       const account: TgAccount = {
-        id: uid('acc'),
+        id: crypto.randomUUID(),
         caseNo: caseNumber(counter),
         username,
         telegramId: null,
