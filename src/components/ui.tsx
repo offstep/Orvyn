@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode, type MouseEventHandler } from 'react';
-import { LuBell, LuUserRound, LuX, LuChevronRight, LuCheck, LuHouse, LuUsers, LuFolderOpen, LuScrollText } from 'react-icons/lu';
+import { LuBell, LuUserRound, LuX, LuChevronRight, LuCheck, LuHouse, LuUsers, LuFolderOpen, LuScrollText, LuSearch } from 'react-icons/lu';
 import type { IconType } from 'react-icons';
 import { initialOf } from '../lib';
 import type { TgAccount } from '../types';
@@ -27,12 +27,13 @@ export function Header({ onBell, onUser, unread }: { onBell: () => void; onUser:
 }
 
 /* ───────────── Navigation flottante (capsule) ───────────── */
-export type Screen = 'home' | 'accounts' | 'cases' | 'journal';
+export type Screen = 'home' | 'accounts' | 'cases' | 'journal' | 'search';
 const NAV: { id: Screen; label: string; Icon: IconType }[] = [
   { id: 'home', label: 'Accueil', Icon: LuHouse },
   { id: 'accounts', label: 'Comptes', Icon: LuUsers },
   { id: 'cases', label: 'Dossiers', Icon: LuFolderOpen },
   { id: 'journal', label: 'Journal', Icon: LuScrollText },
+  { id: 'search', label: 'Recherche', Icon: LuSearch },
 ];
 
 export function BottomNav({ screen, onChange }: { screen: Screen; onChange: (s: Screen) => void }) {
