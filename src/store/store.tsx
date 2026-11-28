@@ -12,6 +12,7 @@ interface Store {
   addEvidence: (id: string, e: Omit<Evidence, 'id' | 'collectedAt'>) => void;
   addTimelineEvent: (id: string, e: Pick<TimelineEvent, 'title' | 'detail' | 'at'>) => void;
   applyCollectedPosts: (id: string, posts: Array<{ id: string; at: string; excerpt: string; url: string | null }>, profile: { title: string | null; description: string | null }) => void;
+  refresh: () => Promise<void>;
 }
 
 const empty: Database = { version: 1, counter: 0, accounts: [], log: [] };
@@ -23,12 +24,20 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
   const dbRef = useRef(db);
   dbRef.current = db;
 
+  const refresh = useCallback(async () => {
+    const loaded = await repository.load();
+    setDb(loaded);
+    setReady(true);
+  }, [repository]);
+
   useEffect(() => {
-    // Petit délai volontaire : laisse voir les skeleton loaders (le vrai backend sera asynchrone).
-    Promise.all([repository.load(), new Promise((r) => setTimeout(r, 650))]).then(([loaded]) => {
+    let active = true;
+    Promise.all([repository.load(), new Promise((r) => setTimeout(r, 350))]).then(([loaded]) => {
+      if (!active) return;
       setDb(loaded);
       setReady(true);
-    });
+    }).catch((error) => console.error('ORVYN data load failed:', error));
+    return () => { active = false; };
   }, [repository]);
 
   const commit = useCallback(
@@ -153,8 +162,8 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
   );
 
   const value = useMemo<Store>(
-    () => ({ ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts }),
-    [ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts],
+    () => ({ ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts, refresh }),
+    [ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts, refresh],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
