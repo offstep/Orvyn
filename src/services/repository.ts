@@ -13,13 +13,11 @@ export class SupabaseRepository implements OrvynRepository {
   constructor(private readonly client: SupabaseClient, private readonly userId: string) {}
 
   async load(): Promise<Database> {
-    // On charge d'abord les dossiers explicitement ajoutés dans ORVYN.
-    // Les observations des anciennes sources découvertes automatiquement sont ainsi exclues.
+    // Toutes les sources Telegram de l'utilisateur sont chargées, y compris celles liées via la collecte publique.
     const accountsResult = await this.client
       .from('tracked_accounts')
       .select('id, handle, case_no, record, created_at, status')
-      .eq('user_id', this.userId)
-      .filter('record->>telegram_id', 'is', 'null');
+      .eq('user_id', this.userId);
     if (accountsResult.error) throw new Error(`Chargement des dossiers impossible : ${accountsResult.error.message}`);
 
     const accountRows = accountsResult.data ?? [];
