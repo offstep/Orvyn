@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { LuPlus, LuSearch, LuTrash2, LuFolderOpen, LuUsers, LuX, LuSend } from 'react-icons/lu';
-import { Avatar, CardSkeleton, DemoBadge, EmptyState, cx } from '../components/ui';
+import { Avatar, CardSkeleton, EmptyState, cx } from '../components/ui';
 import { useStore } from '../store/store';
 import { STATUS_LABEL, UNAVAILABLE, formatDate } from '../lib';
 import type { CaseStatus, TgAccount } from '../types';
@@ -84,7 +84,7 @@ export function AccountsScreen({ onAdd, onOpen, onDelete }: { onAdd: () => void;
                 <Avatar account={a} size={52} />
                 <div className="account-id">
                   <h3>
-                    @{a.username} {a.isDemo && <DemoBadge />}
+                    @{a.username}
                   </h3>
                   <span>{a.displayName ?? `Nom public : ${UNAVAILABLE.toLowerCase()}`}</span>
                 </div>
