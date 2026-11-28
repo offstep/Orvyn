@@ -3,7 +3,7 @@ import { LuShieldCheck, LuSmartphone, LuUsers, LuUnplug, LuRefreshCw } from 'rea
 import { supabase } from '../lib/supabase';
 import { Modal, ModalHeader, useModalClose, Spinner } from './ui';
 
-const API_URL = (import.meta.env.VITE_TELEGRAM_API_URL || 'https://orvyn-telegram-api-production.up.railway.app').replace(/\\/+$/, '');
+const API_URL = import.meta.env.VITE_TELEGRAM_API_URL || 'https://orvyn-telegram-api-production.up.railway.app';
 
 type Group = { id: string; title: string; username: string | null; kind: 'group' | 'channel' };
 type Stage = 'checking' | 'phone' | 'code' | 'password' | 'connected';
