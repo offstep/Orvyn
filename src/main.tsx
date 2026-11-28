@@ -1,21 +1,11 @@
-import { StrictMode, useMemo } from 'react';
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
-import { StoreProvider } from './store/store';
-import { LocalRepository } from './services/repository';
+import { AuthGate } from './components/AuthGate';
 import './styles.css';
-
-function Root() {
-  const repository = useMemo(() => new LocalRepository(), []);
-  return (
-    <StoreProvider repository={repository}>
-      <App />
-    </StoreProvider>
-  );
-}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Root />
+    <AuthGate><App /></AuthGate>
   </StrictMode>,
 );
