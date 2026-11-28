@@ -7,6 +7,7 @@ import { Dashboard, LogRow } from './screens/Dashboard';
 import { AccountsScreen } from './screens/Accounts';
 import { CasesScreen } from './screens/Cases';
 import { JournalScreen } from './screens/Journal';
+import { SearchScreen } from './screens/Search';
 import { Dossier } from './investigation/Dossier';
 import { useStore } from './store/store';
 import type { TgAccount } from './types';
@@ -39,6 +40,7 @@ function Shell() {
         {screen === 'accounts' && <AccountsScreen onAdd={() => setAdding(true)} onOpen={open} onDelete={setDeleting} />}
         {screen === 'cases' && <CasesScreen onOpen={open} onAdd={() => setAdding(true)} />}
         {screen === 'journal' && <JournalScreen onOpen={open} />}
+        {screen === 'search' && <SearchScreen />}
       </main>
       <BottomNav screen={screen} onChange={setScreen} />
 
