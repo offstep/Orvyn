@@ -14,7 +14,7 @@ export class SupabaseRepository implements OrvynRepository {
 
   async load(): Promise<Database> {
     const [accountsResult, logsResult, observationsResult] = await Promise.all([
-      this.client.from('tracked_accounts').select('id, case_no, record').eq('user_id', this.userId),
+      this.client.from('tracked_accounts').select('id, handle, case_no, record, created_at, status').eq('user_id', this.userId),
       this.client.from('activity_logs').select('id, account_id, kind, title, detail, at, source').eq('user_id', this.userId).order('at', { ascending: false }),
       this.client.from('observations').select('id, account_id, source_record_id, source_url, content_text, published_at, observed_at, event_type').eq('user_id', this.userId).eq('event_type', 'public_post').order('observed_at', { ascending: false }),
     ]);
@@ -29,11 +29,32 @@ export class SupabaseRepository implements OrvynRepository {
       postsByAccount.set(row.account_id, posts);
     }
     const accounts = (accountsResult.data ?? []).map((row: any) => {
-      const record = (row.record ?? {}) as TgAccount;
+      const record = (row.record ?? {}) as Partial<TgAccount> & { title?: string; description?: string };
       const storedPosts = record.posts ?? [];
       const observationPosts = postsByAccount.get(row.id) ?? [];
       const mergedPosts = [...observationPosts, ...storedPosts.filter((post) => !observationPosts.some((observed) => observed.id === post.id))];
-      return { ...record, id: row.id, caseNo: row.case_no ?? record.caseNo, posts: mergedPosts };
+      const username = String(row.handle ?? record.username ?? '').replace(/^@/, '');
+      const now = row.created_at ?? new Date().toISOString();
+      const status = ['ouvert', 'en_cours', 'en_attente', 'clos'].includes(String(record.status)) ? record.status as TgAccount['status'] : 'ouvert';
+      return {
+        ...record,
+        id: row.id,
+        caseNo: row.case_no ?? record.caseNo ?? `TG-${username || row.id.slice(0, 8)}`,
+        username,
+        displayName: record.displayName ?? record.title ?? username,
+        bio: record.bio ?? record.description ?? null,
+        addedAt: record.addedAt ?? now,
+        openedAt: record.openedAt ?? now,
+        lastViewedAt: record.lastViewedAt ?? null,
+        status,
+        links: record.links ?? [],
+        posts: mergedPosts,
+        mentions: record.mentions ?? [],
+        profileChanges: record.profileChanges ?? [],
+        timeline: record.timeline ?? [],
+        evidence: record.evidence ?? [],
+        analysis: record.analysis ?? null,
+      } as TgAccount;
     });
     const logs: LogEntry[] = (logsResult.data ?? []).map((row: any) => ({
       id: row.id,
