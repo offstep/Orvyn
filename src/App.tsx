@@ -72,7 +72,7 @@ function Shell() {
           </div>
         </Modal>
       )}
-      {panel === 'telegram' && <TelegramConnectModal onClose={() => setPanel(null)} />}}
+      {panel === 'telegram' && <TelegramConnectModal onClose={() => setPanel(null)} />}
     </div>
   );
 }
