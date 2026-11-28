@@ -24,3 +24,6 @@
 .auth-notice{padding:11px 12px;border-radius:8px;background:rgba(113,100,216,.12);color:#c9c3ff;font-size:12px;line-height:1.5}.auth-foot{font-size:11px;color:#748096;text-align:center;margin-top:8px}
 .auth-session-bar{position:fixed;right:16px;top:12px;z-index:20;display:flex;align-items:center;gap:12px;padding:7px 10px 7px 13px;border:1px solid rgba(255,255,255,.12);border-radius:9px;background:#111827;color:#aeb8ca;font-size:11px}.auth-session-bar button{border:0;background:transparent;color:#c9c3ff;font:inherit;cursor:pointer}
 @media(max-width:600px){.auth-card{padding:26px}.auth-session-bar{position:relative;top:auto;right:auto;border-radius:0;justify-content:space-between}}
+
+.google-button{height:48px;width:100%;display:flex;align-items:center;justify-content:center;gap:12px;border:1px solid rgba(255,255,255,.16);border-radius:9px;background:#fff;color:#202124;font-size:14px;font-weight:600;cursor:pointer;transition:background .15s ease}
+.google-button:hover{background:#f0f0f0}.google-button:disabled{opacity:.65;cursor:wait}.google-g{font-family:Arial,sans-serif;font-size:19px;font-weight:800;color:#4285f4}
