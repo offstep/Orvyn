@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import logging
+import io
 import os
 import re
 import time
@@ -21,6 +22,7 @@ from telethon.errors import (
     SessionPasswordNeededError,
 )
 from telethon.sessions import StringSession
+import qrcode
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 API_ID = int(os.environ.get("TELEGRAM_API_ID", "0"))
@@ -127,6 +129,28 @@ def get_pending(user_id: str) -> dict[str, Any]:
     return item
 
 
+def qr_image_data(url: str) -> str:
+    image = qrcode.make(url)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+async def watch_qr_login(user_id: str, item: dict[str, Any]) -> None:
+    try:
+        await item["qr"].wait(timeout=35)
+        save_session(user_id, item["client"].session.save())
+        item["qr_status"] = "connected"
+        await item["client"].disconnect()
+    except SessionPasswordNeededError:
+        item["qr_status"] = "password_required"
+    except asyncio.TimeoutError:
+        item["qr_status"] = "expired"
+    except Exception as exc:
+        logger.warning("Telegram QR login failed (%s): %s", type(exc).__name__, str(exc))
+        item["qr_status"] = "failed"
+
+
 def sent_code_metadata(sent: Any) -> dict[str, Any]:
     channel_map = {
         "SentCodeTypeApp": "telegram_app",
@@ -194,6 +218,59 @@ async def auth_start(body: PhoneRequest, user_id: str = Depends(current_user)):
         "expires_in_seconds": 600,
         **sent_code_metadata(sent),
     }
+
+
+@app.post("/telegram/auth/qr/start")
+async def auth_qr_start(user_id: str = Depends(current_user)):
+    require_telegram_config()
+    old = pending.pop(user_id, None)
+    if old:
+        try:
+            await old["client"].disconnect()
+        except Exception:
+            pass
+    client = TelegramClient(StringSession(), API_ID, API_HASH)
+    try:
+        await client.connect()
+        qr = await client.qr_login()
+    except FloodWaitError as exc:
+        await client.disconnect()
+        raise HTTPException(status_code=429, detail=f"Telegram demande d'attendre {exc.seconds} secondes.") from None
+    except Exception as exc:
+        await client.disconnect()
+        logger.warning("Telegram QR start failed (%s): %s", type(exc).__name__, str(exc))
+        raise HTTPException(status_code=502, detail="Impossible de créer le QR code Telegram. Réessaie.") from None
+    item = {"client": client, "qr": qr, "mode": "qr", "qr_status": "waiting", "expires_at": time.time() + 600}
+    pending[user_id] = item
+    item["qr_task"] = asyncio.create_task(watch_qr_login(user_id, item))
+    return {"status": "qr_ready", "qr_url": qr.url, "qr_image": qr_image_data(qr.url), "expires_in_seconds": 35}
+
+
+@app.get("/telegram/auth/qr/status")
+async def auth_qr_status(user_id: str = Depends(current_user)):
+    item = get_pending(user_id)
+    if item.get("mode") != "qr":
+        raise HTTPException(status_code=409, detail="Aucune connexion QR en cours.")
+    return {"status": item.get("qr_status", "waiting")}
+
+
+@app.post("/telegram/auth/qr/refresh")
+async def auth_qr_refresh(user_id: str = Depends(current_user)):
+    item = get_pending(user_id)
+    if item.get("mode") != "qr":
+        raise HTTPException(status_code=409, detail="Aucune connexion QR en cours.")
+    if item.get("qr_status") == "connected":
+        return {"status": "connected"}
+    try:
+        qr = await item["client"].qr_login()
+        item["qr"] = qr
+        item["qr_status"] = "waiting"
+        item["expires_at"] = time.time() + 600
+        item["qr_task"] = asyncio.create_task(watch_qr_login(user_id, item))
+        return {"status": "qr_ready", "qr_url": qr.url, "qr_image": qr_image_data(qr.url), "expires_in_seconds": 35}
+    except Exception as exc:
+        logger.warning("Telegram QR refresh failed (%s): %s", type(exc).__name__, str(exc))
+        raise HTTPException(status_code=502, detail="Impossible de renouveler le QR code. Réessaie.") from None
 
 
 @app.post("/telegram/auth/resend")
