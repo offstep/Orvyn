@@ -73,6 +73,11 @@ class CollectRequest(BaseModel):
     limit: int = Field(default=50, ge=1, le=100)
 
 
+class GeneralCollectRequest(BaseModel):
+    max_sources: int = Field(default=50, ge=1, le=100)
+    messages_per_source: int = Field(default=30, ge=1, le=100)
+
+
 def require_telegram_config() -> None:
     if API_ID <= 0 or not API_HASH:
         raise HTTPException(status_code=503, detail="Les identifiants API Telegram ne sont pas encore configurés sur le serveur.")
@@ -625,6 +630,125 @@ async def telegram_collect(
     except Exception as exc:
         logger.warning("Telegram collection failed (%s)", type(exc).__name__)
         raise HTTPException(status_code=502, detail="La collecte Telegram a échoué. Réessaie plus tard.") from None
+    finally:
+        await client.disconnect()
+
+
+@app.post("/telegram/collect-all")
+async def telegram_collect_all(
+    body: GeneralCollectRequest,
+    authorization: str | None = Header(default=None),
+    user_id: str = Depends(current_user),
+):
+    """Collect recent public posts from all public groups/channels in the connected account."""
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Authentification requise.")
+    client = await authorized_client(user_id)
+    sources_processed = 0
+    posts_saved = 0
+    skipped_sources = 0
+    try:
+        async for dialog in client.iter_dialogs():
+            entity = dialog.entity
+            if not (getattr(entity, "megagroup", False) or getattr(entity, "broadcast", False)):
+                continue
+            username = getattr(entity, "username", None)
+            # Public-only collection: private/invite-only groups are deliberately excluded.
+            if not username:
+                skipped_sources += 1
+                continue
+            title = dialog.name or getattr(entity, "title", None) or username
+            public_url = f"https://t.me/{username}"
+            try:
+                account_rows = await supabase_rest_write(
+                    "tracked_accounts",
+                    [{
+                        "user_id": user_id,
+                        "platform": "telegram",
+                        "handle": f"@{username}",
+                        "public_url": public_url,
+                        "status": "active",
+                        "record": {
+                            "telegram_id": str(entity.id),
+                            "title": title,
+                            "kind": "channel" if getattr(entity, "broadcast", False) else "group",
+                            "members_count": getattr(entity, "participants_count", None),
+                            "verified": bool(getattr(entity, "verified", False)),
+                        },
+                    }],
+                    authorization,
+                    "?on_conflict=user_id,platform,handle",
+                )
+                if not account_rows:
+                    async with httpx.AsyncClient(timeout=20) as http:
+                        lookup = await http.get(
+                            f"{SUPABASE_URL}/rest/v1/tracked_accounts",
+                            params={"select": "id", "user_id": f"eq.{user_id}", "platform": "eq.telegram", "handle": f"eq.@{username}", "limit": "1"},
+                            headers={"apikey": os.environ.get("SUPABASE_PUBLISHABLE_KEY", ""), "Authorization": authorization},
+                        )
+                    if lookup.status_code >= 400 or not lookup.json():
+                        skipped_sources += 1
+                        continue
+                    account_id = lookup.json()[0]["id"]
+                else:
+                    account_id = account_rows[0]["id"]
+
+                observations = []
+                async for message in client.iter_messages(entity, limit=body.messages_per_source):
+                    content = (message.message or "").strip()
+                    if not content and not message.media:
+                        continue
+                    observations.append({
+                        "account_id": account_id,
+                        "user_id": user_id,
+                        "source_name": "Telegram",
+                        "source_url": public_url,
+                        "source_record_id": str(message.id),
+                        "event_type": "public_post",
+                        "content_text": content or None,
+                        "published_at": message.date.isoformat() if message.date else None,
+                        "observed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        "metadata": {
+                            "telegram_group_id": str(entity.id),
+                            "group_title": title,
+                            "message_id": str(message.id),
+                            "has_media": bool(message.media),
+                            "views": getattr(message, "views", None),
+                            "forwards": getattr(message, "forwards", None),
+                        },
+                    })
+                if observations:
+                    await supabase_rest_write(
+                        "observations",
+                        observations,
+                        authorization,
+                        "?on_conflict=account_id,source_record_id",
+                    )
+                    posts_saved += len(observations)
+                sources_processed += 1
+            except FloodWaitError:
+                raise
+            except HTTPException:
+                raise
+            except Exception as exc:
+                logger.warning("Skipping public Telegram source (%s)", type(exc).__name__)
+                skipped_sources += 1
+            if sources_processed >= body.max_sources:
+                break
+
+        return {
+            "status": "completed",
+            "sources_processed": sources_processed,
+            "posts_saved_or_updated": posts_saved,
+            "sources_skipped": skipped_sources,
+            "limits": {
+                "max_sources": body.max_sources,
+                "messages_per_source": body.messages_per_source,
+            },
+            "scope": "public_groups_and_channels_only",
+        }
+    except FloodWaitError as exc:
+        raise HTTPException(status_code=429, detail=f"Telegram demande d'attendre {exc.seconds} secondes. Les données déjà collectées sont conservées.") from None
     finally:
         await client.disconnect()
 
