@@ -134,7 +134,7 @@ function TelegramConnectBody() {
       )}
       {stage === 'connected' && (
         <div>
-          <p className="note"><LuShieldCheck size={16} /> Compte Telegram connecté. Voici les groupes et chaînes visibles depuis votre compte. Seuls les éléments que vous sélectionnerez seront ajoutés à ORVYN.</p>
+          <p className="note"><LuShieldCheck size={16} /> Compte Telegram connecté. Voici les groupes et chaînes visibles depuis votre compte. L’import des éléments dans les dossiers ORVYN sera ajouté dans une prochaine étape.</p>
           {busy ? <div className="empty"><Spinner /><p>Chargement des groupes…</p></div> : groups.length === 0 ? <div className="empty"><LuUsers size={28} /><h3>Aucun groupe trouvé</h3><p>Aucun groupe ou canal accessible n'a été retourné.</p></div> : (
             <div className="list-card plain">{groups.map(g => <div className="preview-row" key={g.id}><span className="icon-square"><LuUsers size={20} /></span><div style={{minWidth:0,flex:1}}><strong>{g.title}</strong><small>{g.username ? '@'+g.username : 'Groupe privé'} · {g.kind === 'channel' ? 'Chaîne' : 'Groupe'}</small></div></div>)}</div>
           )}
