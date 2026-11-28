@@ -160,7 +160,33 @@ async def auth_start(body: PhoneRequest, user_id: str = Depends(current_user)):
             "phone_code_hash": sent.phone_code_hash,
             "expires_at": time.time() + 600,
         }
-    return {"status": "code_sent", "expires_in_seconds": 600}
+
+    # Report only Telegram's delivery method metadata. Never expose the
+    # phone_code_hash, phone number, OTP, or session material to the browser.
+    type_name = type(sent.type).__name__
+    channel_map = {
+        "SentCodeTypeApp": "telegram_app",
+        "SentCodeTypeSms": "sms",
+        "SentCodeTypeCall": "phone_call",
+        "SentCodeTypeFlashCall": "flash_call",
+        "SentCodeTypeMissedCall": "missed_call",
+        "SentCodeTypeFragmentSms": "fragment_sms",
+        "SentCodeTypeFirebaseSms": "firebase_sms",
+        "SentCodeTypeSmsWord": "sms_word",
+        "SentCodeTypeSmsPhrase": "sms_phrase",
+    }
+    next_type = getattr(sent, "next_type", None)
+    next_type_name = type(next_type).__name__ if next_type is not None else None
+    return {
+        "status": "code_sent",
+        "expires_in_seconds": 600,
+        "delivery_channel": channel_map.get(type_name, "unknown"),
+        "delivery_type": type_name,
+        "next_delivery_channel": channel_map.get(next_type_name, "unknown") if next_type_name else None,
+        "next_delivery_type": next_type_name,
+        "delivery_timeout_seconds": getattr(sent, "timeout", None),
+        "code_length": getattr(sent.type, "length", None),
+    }
 
 
 @app.post("/telegram/auth/code")
