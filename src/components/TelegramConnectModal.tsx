@@ -99,6 +99,19 @@ function TelegramConnectBody() {
     finally { setBusy(false); }
   };
 
+  const resendCode = async () => {
+    setBusy(true); setError(null);
+    try {
+      const result = await api<DeliveryInfo & { status: string }>('/telegram/auth/resend', 'POST');
+      setDelivery(result);
+      setCode('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Telegram ne permet pas encore de renvoyer le code.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const verify = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true); setError(null);
@@ -155,7 +168,7 @@ function TelegramConnectBody() {
             <p className="note">Si le premier mode ne fonctionne pas, Telegram peut ensuite proposer : {deliveryLabels[delivery.next_delivery_channel] || delivery.next_delivery_channel}.</p>
           )}
           <label className="field"><span className="field-label">Code Telegram</span><span className="input-wrap"><input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value)} required /></span></label>
-          <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => setStage('phone')}>Retour</button><button className="btn primary" disabled={busy || code.trim().length < 3}>{busy ? <Spinner /> : null} Vérifier</button></div>
+          <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => setStage('phone')}>Retour</button><button type="button" className="btn ghost" disabled={busy} onClick={() => void resendCode()}>{busy ? <Spinner /> : <LuRefreshCw size={16} />} Renvoyer le code</button><button className="btn primary" disabled={busy || code.trim().length < 3}>{busy ? <Spinner /> : null} Vérifier</button></div>
         </form>
       )}
       {stage === 'password' && (
