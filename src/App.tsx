@@ -1,4 +1,5 @@
-import { useState } from 'react';\nimport { supabase } from './lib/supabase';
+import { useState } from 'react';
+import { supabase } from './lib/supabase';
 import { LuShieldCheck, LuRefreshCw, LuBell } from 'react-icons/lu';
 import { BottomNav, EmptyState, Header, Modal, ModalHeader, ToastProvider, useToast, type Screen } from './components/ui';
 import { AddAccountModal, ConfirmDeleteModal } from './components/AccountModals';
@@ -89,6 +90,7 @@ function Shell() {
             >
               <LuRefreshCw size={16} /> Actualiser les données
             </button>
+            <button className="btn ghost" onClick={async () => { await supabase.auth.signOut(); }}>Se déconnecter</button>
           </div>
         </Modal>
       )}
