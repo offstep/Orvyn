@@ -30,7 +30,7 @@ export function LogRow({ entry, onOpen }: { entry: LogEntry; onOpen?: () => void
 }
 
 export function Dashboard({ go, openDossier }: { go: (s: Screen) => void; openDossier: (id: string) => void }) {
-  const { ready, db, addAccount } = useStore();
+  const { ready, db, addAccount, refresh } = useStore();
   const toast = useToast();
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -62,6 +62,7 @@ export function Dashboard({ go, openDossier }: { go: (s: Screen) => void; openDo
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.detail || 'La collecte générale a échoué.');
+      await refresh();
       toast(`Collecte terminée : ${result.posts_saved_or_updated ?? 0} publications · ${result.sources_processed ?? 0} sources`);
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Impossible de lancer la collecte.');
