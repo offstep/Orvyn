@@ -57,7 +57,6 @@ class PhoneRequest(BaseModel):
 
 class CodeRequest(BaseModel):
     code: str = Field(min_length=3, max_length=12)
-    phone_code_hash: str = Field(min_length=8, max_length=256)
 
 
 class PasswordRequest(BaseModel):
@@ -161,8 +160,6 @@ async def auth_start(body: PhoneRequest, user_id: str = Depends(current_user)):
 @app.post("/telegram/auth/code")
 async def auth_code(body: CodeRequest, user_id: str = Depends(current_user)):
     item = get_pending(user_id)
-    if body.phone_code_hash != item["phone_code_hash"]:
-        raise HTTPException(status_code=400, detail="Challenge invalide.")
     try:
         await item["client"].sign_in(
             phone=item["phone"],
