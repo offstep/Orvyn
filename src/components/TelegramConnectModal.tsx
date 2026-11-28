@@ -27,7 +27,7 @@ const deliveryLabels: Record<string, string> = {
   sms_phrase: 'SMS contenant une phrase de vérification',
   unknown: 'un canal que l’interface ne peut pas identifier',
 };
-type Stage = 'checking' | 'phone' | 'code' | 'password' | 'connected';
+type Stage = 'checking' | 'phone' | 'qr' | 'code' | 'password' | 'connected';
 
 async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const { data, error } = await supabase.auth.getSession();
@@ -64,6 +64,9 @@ function TelegramConnectBody() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [delivery, setDelivery] = useState<DeliveryInfo | null>(null);
+  const [qrUrl, setQrUrl] = useState('');
+  const [qrImage, setQrImage] = useState('');
+  const [qrExpired, setQrExpired] = useState(false);
 
   const loadGroups = async () => {
     setBusy(true);
@@ -87,6 +90,41 @@ function TelegramConnectBody() {
       .catch((e) => { if (active) { setStage('phone'); setError(e instanceof Error ? e.message : 'Serveur indisponible.'); } });
     return () => { active = false; };
   }, []);
+
+  const startQr = async () => {
+    setBusy(true); setError(null); setQrExpired(false);
+    try {
+      const result = await api<{ status: string; qr_url: string; qr_image: string }>('/telegram/auth/qr/start', 'POST');
+      setQrUrl(result.qr_url); setQrImage(result.qr_image); setStage('qr');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Création du QR code impossible.'); }
+    finally { setBusy(false); }
+  };
+
+  const refreshQr = async () => {
+    setBusy(true); setError(null); setQrExpired(false);
+    try {
+      const result = await api<{ status: string; qr_url?: string; qr_image?: string }>('/telegram/auth/qr/refresh', 'POST');
+      if (result.status === 'connected') { await loadGroups(); return; }
+      setQrUrl(result.qr_url || ''); setQrImage(result.qr_image || '');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Renouvellement du QR code impossible.'); }
+    finally { setBusy(false); }
+  };
+
+  useEffect(() => {
+    if (stage !== 'qr') return;
+    let active = true;
+    const timer = window.setInterval(async () => {
+      try {
+        const result = await api<{ status: string }>('/telegram/auth/qr/status');
+        if (!active) return;
+        if (result.status === 'connected') { window.clearInterval(timer); await loadGroups(); }
+        else if (result.status === 'password_required') { window.clearInterval(timer); setStage('password'); }
+        else if (result.status === 'expired') { window.clearInterval(timer); setQrExpired(true); }
+        else if (result.status === 'failed') { window.clearInterval(timer); setError("Telegram n'a pas pu finaliser la connexion QR. Génère un nouveau code."); setQrExpired(true); }
+      } catch (e) { if (active) setError(e instanceof Error ? e.message : 'Vérification QR impossible.'); }
+    }, 2000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [stage]);
 
   const start = async (e: FormEvent) => {
     e.preventDefault();
@@ -149,10 +187,22 @@ function TelegramConnectBody() {
       {stage === 'checking' && <div className="empty"><Spinner size={26} /><p>Vérification de votre connexion Telegram…</p></div>}
       {stage === 'phone' && (
         <form onSubmit={start}>
-          <p className="note"><LuShieldCheck size={16} /> Votre numéro sert uniquement à demander un code officiel à Telegram. Le code et le mot de passe 2FA sont transmis directement au serveur sécurisé ORVYN, jamais enregistrés dans le navigateur.</p>
+          <p className="note"><LuShieldCheck size={16} /> Connectez votre compte Telegram avec un QR code officiel. Vous pouvez aussi utiliser le numéro si vous préférez.</p>
           <label className="field"><span className="field-label">Numéro de téléphone avec indicatif</span><span className="input-wrap"><input type="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+229…" required /></span></label>
-          <div className="modal-actions"><button type="button" className="btn ghost" onClick={close}>Annuler</button><button className="btn primary" disabled={busy || phone.trim().length < 5}>{busy ? <Spinner /> : <LuSmartphone size={17} />} Recevoir le code</button></div>
+          <div className="modal-actions"><button type="button" className="btn ghost" onClick={close}>Annuler</button><button type="button" className="btn ghost" disabled={busy} onClick={() => void startQr()}>{busy ? <Spinner /> : <LuShieldCheck size={17} />} Connexion par QR</button><button className="btn primary" disabled={busy || phone.trim().length < 5}>{busy ? <Spinner /> : <LuSmartphone size={17} />} Recevoir le code</button></div>
         </form>
+      )}
+      {stage === 'qr' && (
+        <div>
+          <p className="note">Ouvrez Telegram sur un appareil déjà connecté, puis scannez ce QR code. Sur ce téléphone, touchez aussi le bouton ci-dessous pour ouvrir Telegram et confirmer la connexion.</p>
+          {qrImage && <div style={{display:'grid',placeItems:'center',padding:'16px'}}><img src={qrImage} alt="QR code de connexion Telegram" style={{width:220,maxWidth:'100%',height:'auto',background:'#fff',padding:10,borderRadius:12}} /></div>}
+          <div className="modal-actions" style={{justifyContent:'center'}}>
+            <a className="btn primary" href={qrUrl}>Ouvrir Telegram pour confirmer</a>
+            <button type="button" className="btn ghost" disabled={busy || !qrExpired} onClick={() => void refreshQr()}>{busy ? <Spinner /> : <LuRefreshCw size={16} />} Nouveau QR</button>
+          </div>
+          <p className="note">{qrExpired ? 'Ce QR code a expiré. Demandez-en un nouveau.' : 'En attente de votre confirmation Telegram… Le QR code expire rapidement.'}</p>
+          <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => setStage('phone')}>Retour</button></div>
+        </div>
       )}
       {stage === 'code' && (
         <form onSubmit={verify}>
