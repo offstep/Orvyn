@@ -22,8 +22,8 @@ from telethon.errors import (
 from telethon.sessions import StringSession
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
-API_ID = int(os.environ["TELEGRAM_API_ID"])
-API_HASH = os.environ["TELEGRAM_API_HASH"]
+API_ID = int(os.environ.get("TELEGRAM_API_ID", "0"))
+API_HASH = os.environ.get("TELEGRAM_API_HASH", "")
 ENCRYPTION_KEY = os.environ["SESSION_ENCRYPTION_KEY"].encode()
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data/sessions"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -61,6 +61,11 @@ class CodeRequest(BaseModel):
 
 class PasswordRequest(BaseModel):
     password: str = Field(min_length=1, max_length=256)
+
+
+def require_telegram_config() -> None:
+    if API_ID <= 0 or not API_HASH:
+        raise HTTPException(status_code=503, detail="Les identifiants API Telegram ne sont pas encore configurés sur le serveur.")
 
 
 def current_user(authorization: str | None = Header(default=None)) -> str:
@@ -127,6 +132,7 @@ async def health():
 
 @app.post("/telegram/auth/start")
 async def auth_start(body: PhoneRequest, user_id: str = Depends(current_user)):
+    require_telegram_config()
     phone = body.phone.strip()
     if not re.fullmatch(r"\+?[0-9][0-9 ()-]{4,30}", phone):
         raise HTTPException(status_code=422, detail="Numéro de téléphone invalide.")
@@ -159,6 +165,7 @@ async def auth_start(body: PhoneRequest, user_id: str = Depends(current_user)):
 
 @app.post("/telegram/auth/code")
 async def auth_code(body: CodeRequest, user_id: str = Depends(current_user)):
+    require_telegram_config()
     item = get_pending(user_id)
     try:
         await item["client"].sign_in(
@@ -181,6 +188,7 @@ async def auth_code(body: CodeRequest, user_id: str = Depends(current_user)):
 
 @app.post("/telegram/auth/password")
 async def auth_password(body: PasswordRequest, user_id: str = Depends(current_user)):
+    require_telegram_config()
     item = get_pending(user_id)
     try:
         await item["client"].sign_in(password=body.password)
@@ -201,6 +209,7 @@ async def telegram_status(user_id: str = Depends(current_user)):
 
 @app.get("/telegram/groups")
 async def telegram_groups(user_id: str = Depends(current_user)):
+    require_telegram_config()
     session_string = load_session(user_id)
     client = TelegramClient(StringSession(session_string), API_ID, API_HASH)
     try:
