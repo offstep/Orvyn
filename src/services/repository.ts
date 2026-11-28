@@ -48,9 +48,11 @@ type AccountRow = {
   record: Partial<TgAccount> | null;
 };
 
-type LogRow = Omit<LogEntry, 'accountId'> & { user_id: string; account_id: string | null };
+type LogRow = { id: string; user_id: string; account_id: string | null; kind: LogEntry['kind']; title: string; detail: string | null; at: string; source: string; is_demo: boolean };
 
 export class SupabaseRepository implements OrvynRepository {
+  private saveQueue: Promise<void> = Promise.resolve();
+
   constructor(private readonly client: SupabaseClient, private readonly userId: string) {}
 
   async load(): Promise<Database> {
