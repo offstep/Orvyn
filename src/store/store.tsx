@@ -154,7 +154,7 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
 
   const value = useMemo<Store>(
     () => ({ ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts }),
-    [ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts, resetDemo],
+    [ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
