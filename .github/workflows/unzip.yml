@@ -1,4 +1,3 @@
-
 name: Extract ORVYN ZIP
 
 on:
@@ -14,36 +13,38 @@ permissions:
 jobs:
   unzip:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract ZIP archive
+      - name: Extract and promote source
         run: |
-          ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "Aucun fichier ZIP trouvé."
-            exit 1
+          if [ -d "orvyn" ]; then
+            cp -a orvyn/. .
+            rm -rf orvyn
+          else
+            ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
+            if [ -z "$ZIP_FILE" ]; then
+              echo "Aucun ZIP ou dossier source trouvé."
+              exit 1
+            fi
+            mkdir -p extracted
+            unzip -o "$ZIP_FILE" -d extracted
+            if [ -d "extracted/orvyn" ]; then
+              cp -a extracted/orvyn/. .
+            else
+              cp -a extracted/. .
+            fi
+            rm -rf extracted
           fi
 
-          mkdir -p extracted
-          unzip -o "$ZIP_FILE" -d extracted
+      - name: Remove ZIP archives
+        run: find . -maxdepth 2 -name "*.zip" -delete
 
-          # Déplacer les fichiers extraits à la racine
-          cp -a extracted/. .
-          rm -rf extracted
-
-      - name: Remove ZIP archive
-        run: |
-          find . -maxdepth 2 -name "*.zip" -delete
-
-      - name: Commit extracted files
+      - name: Commit promoted source
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Extract ORVYN project files" || echo "No changes"
+          git commit -m "chore: promote uploaded ORVYN front end" || echo "No changes"
           git push
-          
