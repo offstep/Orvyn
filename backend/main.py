@@ -346,6 +346,125 @@ async def telegram_status(user_id: str = Depends(current_user)):
     return {"connected": session_path(user_id).exists()}
 
 
+async def authorized_client(user_id: str) -> TelegramClient:
+    require_telegram_config()
+    session_string = load_session(user_id)
+    client = TelegramClient(StringSession(session_string), API_ID, API_HASH)
+    await client.connect()
+    if not await client.is_user_authorized():
+        await client.disconnect()
+        remove_session(user_id)
+        raise HTTPException(status_code=401, detail="Session Telegram expirée. Reconnecte ton compte.")
+    return client
+
+
+@app.get("/telegram/me")
+async def telegram_me(user_id: str = Depends(current_user)):
+    client = await authorized_client(user_id)
+    try:
+        me = await client.get_me()
+        return {
+            "id": str(me.id),
+            "username": getattr(me, "username", None),
+            "first_name": getattr(me, "first_name", None),
+            "last_name": getattr(me, "last_name", None),
+            "phone": None,
+            "verified": bool(getattr(me, "verified", False)),
+        }
+    finally:
+        await client.disconnect()
+
+
+@app.get("/telegram/groups/search")
+async def telegram_groups_search(
+    q: str = "",
+    limit: int = 50,
+    user_id: str = Depends(current_user),
+):
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=422, detail="La limite doit être comprise entre 1 et 100.")
+    client = await authorized_client(user_id)
+    try:
+        query = q.strip().casefold()
+        groups = []
+        async for dialog in client.iter_dialogs():
+            entity = dialog.entity
+            if not (getattr(entity, "megagroup", False) or getattr(entity, "broadcast", False)):
+                continue
+            title = dialog.name or ""
+            username = getattr(entity, "username", None)
+            haystack = f"{title} {username or ''}".casefold()
+            if query and query not in haystack:
+                continue
+            groups.append({
+                "id": str(entity.id),
+                "title": title,
+                "username": username,
+                "kind": "channel" if getattr(entity, "broadcast", False) else "group",
+            })
+            if len(groups) >= limit:
+                break
+        return {"groups": groups, "query": q, "count": len(groups)}
+    finally:
+        await client.disconnect()
+
+
+@app.get("/telegram/groups/{group_id}")
+async def telegram_group_detail(group_id: str, user_id: str = Depends(current_user)):
+    if not re.fullmatch(r"-?[0-9]+", group_id):
+        raise HTTPException(status_code=422, detail="Identifiant de groupe invalide.")
+    client = await authorized_client(user_id)
+    try:
+        entity = await client.get_entity(int(group_id))
+        if not (getattr(entity, "megagroup", False) or getattr(entity, "broadcast", False)):
+            raise HTTPException(status_code=404, detail="Ce chat n'est pas un groupe ou canal.")
+        participants = getattr(entity, "participants_count", None)
+        return {
+            "id": str(entity.id),
+            "title": getattr(entity, "title", None),
+            "username": getattr(entity, "username", None),
+            "kind": "channel" if getattr(entity, "broadcast", False) else "group",
+            "description": getattr(entity, "about", None),
+            "members_count": participants,
+            "verified": bool(getattr(entity, "verified", False)),
+            "scam": bool(getattr(entity, "scam", False)),
+            "fake": bool(getattr(entity, "fake", False)),
+        }
+    finally:
+        await client.disconnect()
+
+
+@app.get("/telegram/groups/{group_id}/messages")
+async def telegram_group_messages(
+    group_id: str,
+    limit: int = 50,
+    user_id: str = Depends(current_user),
+):
+    if not re.fullmatch(r"-?[0-9]+", group_id):
+        raise HTTPException(status_code=422, detail="Identifiant de groupe invalide.")
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=422, detail="La limite doit être comprise entre 1 et 100.")
+    client = await authorized_client(user_id)
+    try:
+        entity = await client.get_entity(int(group_id))
+        if not (getattr(entity, "megagroup", False) or getattr(entity, "broadcast", False)):
+            raise HTTPException(status_code=404, detail="Ce chat n'est pas un groupe ou canal.")
+        messages = []
+        async for message in client.iter_messages(entity, limit=limit):
+            text = message.message or ""
+            messages.append({
+                "id": str(message.id),
+                "date": message.date.isoformat() if message.date else None,
+                "text": text,
+                "has_media": bool(message.media),
+                "views": getattr(message, "views", None),
+                "forwards": getattr(message, "forwards", None),
+            })
+        return {"messages": messages, "count": len(messages)}
+    finally:
+        await client.disconnect()
+
+
 @app.get("/telegram/groups")
 async def telegram_groups(user_id: str = Depends(current_user)):
     require_telegram_config()
