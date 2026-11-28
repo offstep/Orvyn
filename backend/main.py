@@ -1,0 +1,244 @@
+import asyncio
+import base64
+import os
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+import jwt
+from cryptography.fernet import Fernet, InvalidToken
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+from telethon import TelegramClient
+from telethon.errors import (
+    FloodWaitError,
+    PasswordHashInvalidError,
+    PhoneCodeExpiredError,
+    PhoneCodeInvalidError,
+    SessionPasswordNeededError,
+)
+from telethon.sessions import StringSession
+
+SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
+API_ID = int(os.environ["TELEGRAM_API_ID"])
+API_HASH = os.environ["TELEGRAM_API_HASH"]
+ENCRYPTION_KEY = os.environ["SESSION_ENCRYPTION_KEY"].encode()
+DATA_DIR = Path(os.environ.get("DATA_DIR", "/data/sessions"))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+ALLOWED_ORIGINS = [
+    x.strip()
+    for x in os.environ.get("ALLOWED_ORIGINS", "https://offstep.github.io").split(",")
+    if x.strip()
+]
+JWT_ISSUER = f"{SUPABASE_URL}/auth/v1"
+JWKS_URL = f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json"
+
+fernet = Fernet(ENCRYPTION_KEY)
+app = FastAPI(title="ORVYN Telegram API", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+# Pending OTP challenges are deliberately short-lived and memory-only.
+pending: dict[str, dict[str, Any]] = {}
+pending_locks: dict[str, asyncio.Lock] = {}
+jwks_client = jwt.PyJWKClient(JWKS_URL, cache_keys=True)
+
+
+class PhoneRequest(BaseModel):
+    phone: str = Field(min_length=5, max_length=32)
+
+
+class CodeRequest(BaseModel):
+    code: str = Field(min_length=3, max_length=12)
+    phone_code_hash: str = Field(min_length=8, max_length=256)
+
+
+class PasswordRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=256)
+
+
+def current_user(authorization: str | None = Header(default=None)) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Authentification requise.")
+    token = authorization[7:].strip()
+    try:
+        signing_key = jwks_client.get_signing_key_from_jwt(token).key
+        claims = jwt.decode(
+            token,
+            signing_key,
+            algorithms=["ES256", "RS256"],
+            audience="authenticated",
+            issuer=JWT_ISSUER,
+            options={"require": ["exp", "sub", "iss", "aud"]},
+        )
+        user_id = claims.get("sub")
+        if not user_id:
+            raise ValueError("missing subject")
+        return str(user_id)
+    except Exception:
+        raise HTTPException(status_code=401, detail="Session Supabase invalide.") from None
+
+
+def session_path(user_id: str) -> Path:
+    # Supabase sub is a UUID; never use user input as a filesystem path.
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", user_id):
+        raise HTTPException(status_code=401, detail="Identifiant utilisateur invalide.")
+    return DATA_DIR / f"{user_id}.enc"
+
+
+def save_session(user_id: str, session_string: str) -> None:
+    target = session_path(user_id)
+    encrypted = fernet.encrypt(session_string.encode())
+    temp = target.with_suffix(".tmp")
+    temp.write_bytes(encrypted)
+    os.chmod(temp, 0o600)
+    temp.replace(target)
+
+
+def load_session(user_id: str) -> str:
+    try:
+        return fernet.decrypt(session_path(user_id).read_bytes()).decode()
+    except (FileNotFoundError, InvalidToken):
+        raise HTTPException(status_code=404, detail="Aucun compte Telegram connecté.") from None
+
+
+def remove_session(user_id: str) -> None:
+    session_path(user_id).unlink(missing_ok=True)
+
+
+def get_pending(user_id: str) -> dict[str, Any]:
+    item = pending.get(user_id)
+    if not item or item["expires_at"] < time.time():
+        pending.pop(user_id, None)
+        raise HTTPException(status_code=410, detail="Code expiré. Recommence la connexion.")
+    return item
+
+
+@app.get("/health")
+async def health():
+    return {"ok": True, "service": "orvyn-telegram-api"}
+
+
+@app.post("/telegram/auth/start")
+async def auth_start(body: PhoneRequest, user_id: str = Depends(current_user)):
+    phone = body.phone.strip()
+    if not re.fullmatch(r"\+?[0-9][0-9 ()-]{4,30}", phone):
+        raise HTTPException(status_code=422, detail="Numéro de téléphone invalide.")
+    lock = pending_locks.setdefault(user_id, asyncio.Lock())
+    async with lock:
+        old = pending.pop(user_id, None)
+        if old:
+            try:
+                await old["client"].disconnect()
+            except Exception:
+                pass
+        client = TelegramClient(StringSession(), API_ID, API_HASH)
+        try:
+            await client.connect()
+            sent = await client.send_code_request(phone)
+        except FloodWaitError as exc:
+            await client.disconnect()
+            raise HTTPException(status_code=429, detail=f"Telegram demande d'attendre {exc.seconds} secondes.") from None
+        except Exception:
+            await client.disconnect()
+            raise HTTPException(status_code=502, detail="Telegram n'a pas pu envoyer le code. Réessaie plus tard.") from None
+        pending[user_id] = {
+            "client": client,
+            "phone": phone,
+            "phone_code_hash": sent.phone_code_hash,
+            "expires_at": time.time() + 600,
+        }
+    return {"status": "code_sent", "expires_in_seconds": 600}
+
+
+@app.post("/telegram/auth/code")
+async def auth_code(body: CodeRequest, user_id: str = Depends(current_user)):
+    item = get_pending(user_id)
+    if body.phone_code_hash != item["phone_code_hash"]:
+        raise HTTPException(status_code=400, detail="Challenge invalide.")
+    try:
+        await item["client"].sign_in(
+            phone=item["phone"],
+            code=body.code.strip(),
+            phone_code_hash=item["phone_code_hash"],
+        )
+    except SessionPasswordNeededError:
+        return {"status": "password_required"}
+    except (PhoneCodeInvalidError, PhoneCodeExpiredError):
+        raise HTTPException(status_code=400, detail="Code Telegram invalide ou expiré.") from None
+    except Exception:
+        raise HTTPException(status_code=502, detail="Échec de la vérification Telegram.") from None
+    session_string = item["client"].session.save()
+    save_session(user_id, session_string)
+    await item["client"].disconnect()
+    pending.pop(user_id, None)
+    return {"status": "connected"}
+
+
+@app.post("/telegram/auth/password")
+async def auth_password(body: PasswordRequest, user_id: str = Depends(current_user)):
+    item = get_pending(user_id)
+    try:
+        await item["client"].sign_in(password=body.password)
+    except PasswordHashInvalidError:
+        raise HTTPException(status_code=400, detail="Mot de passe Telegram incorrect.") from None
+    except Exception:
+        raise HTTPException(status_code=502, detail="Échec de la vérification en deux étapes.") from None
+    save_session(user_id, item["client"].session.save())
+    await item["client"].disconnect()
+    pending.pop(user_id, None)
+    return {"status": "connected"}
+
+
+@app.get("/telegram/status")
+async def telegram_status(user_id: str = Depends(current_user)):
+    return {"connected": session_path(user_id).exists()}
+
+
+@app.get("/telegram/groups")
+async def telegram_groups(user_id: str = Depends(current_user)):
+    session_string = load_session(user_id)
+    client = TelegramClient(StringSession(session_string), API_ID, API_HASH)
+    try:
+        await client.connect()
+        if not await client.is_user_authorized():
+            remove_session(user_id)
+            raise HTTPException(status_code=401, detail="Session Telegram expirée. Reconnecte ton compte.")
+        groups = []
+        async for dialog in client.iter_dialogs():
+            entity = dialog.entity
+            if getattr(entity, "megagroup", False) or getattr(entity, "broadcast", False):
+                groups.append({
+                    "id": str(entity.id),
+                    "title": dialog.name,
+                    "username": getattr(entity, "username", None),
+                    "kind": "channel" if getattr(entity, "broadcast", False) else "group",
+                })
+        return {"groups": groups}
+    except HTTPException:
+        raise
+    except FloodWaitError as exc:
+        raise HTTPException(status_code=429, detail=f"Telegram demande d'attendre {exc.seconds} secondes.") from None
+    except Exception:
+        raise HTTPException(status_code=502, detail="Impossible de récupérer les groupes accessibles.") from None
+    finally:
+        await client.disconnect()
+
+
+@app.delete("/telegram/disconnect")
+async def telegram_disconnect(user_id: str = Depends(current_user)):
+    item = pending.pop(user_id, None)
+    if item:
+        try:
+            await item["client"].disconnect()
+        except Exception:
+            pass
+    remove_session(user_id)
+    return {"status": "disconnected"}
