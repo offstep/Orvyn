@@ -121,8 +121,33 @@ def get_pending(user_id: str) -> dict[str, Any]:
     item = pending.get(user_id)
     if not item or item["expires_at"] < time.time():
         pending.pop(user_id, None)
-        raise HTTPException(status_code=410, detail="Code expiré. Recommence la connexion.")
+        raise HTTPException(status_code=410, detail="Demande de connexion expirée. Recommence la connexion.")
     return item
+
+
+def sent_code_metadata(sent: Any) -> dict[str, Any]:
+    channel_map = {
+        "SentCodeTypeApp": "telegram_app",
+        "SentCodeTypeSms": "sms",
+        "SentCodeTypeCall": "phone_call",
+        "SentCodeTypeFlashCall": "flash_call",
+        "SentCodeTypeMissedCall": "missed_call",
+        "SentCodeTypeFragmentSms": "fragment_sms",
+        "SentCodeTypeFirebaseSms": "firebase_sms",
+        "SentCodeTypeSmsWord": "sms_word",
+        "SentCodeTypeSmsPhrase": "sms_phrase",
+    }
+    type_name = type(sent.type).__name__
+    next_type = getattr(sent, "next_type", None)
+    next_type_name = type(next_type).__name__ if next_type is not None else None
+    return {
+        "delivery_channel": channel_map.get(type_name, "unknown"),
+        "delivery_type": type_name,
+        "next_delivery_channel": channel_map.get(next_type_name, "unknown") if next_type_name else None,
+        "next_delivery_type": next_type_name,
+        "delivery_timeout_seconds": getattr(sent, "timeout", None),
+        "code_length": getattr(sent.type, "length", None),
+    }
 
 
 @app.get("/health")
@@ -161,32 +186,39 @@ async def auth_start(body: PhoneRequest, user_id: str = Depends(current_user)):
             "expires_at": time.time() + 600,
         }
 
-    # Report only Telegram's delivery method metadata. Never expose the
-    # phone_code_hash, phone number, OTP, or session material to the browser.
-    type_name = type(sent.type).__name__
-    channel_map = {
-        "SentCodeTypeApp": "telegram_app",
-        "SentCodeTypeSms": "sms",
-        "SentCodeTypeCall": "phone_call",
-        "SentCodeTypeFlashCall": "flash_call",
-        "SentCodeTypeMissedCall": "missed_call",
-        "SentCodeTypeFragmentSms": "fragment_sms",
-        "SentCodeTypeFirebaseSms": "firebase_sms",
-        "SentCodeTypeSmsWord": "sms_word",
-        "SentCodeTypeSmsPhrase": "sms_phrase",
-    }
-    next_type = getattr(sent, "next_type", None)
-    next_type_name = type(next_type).__name__ if next_type is not None else None
+    # Never expose the phone_code_hash, phone number, OTP, or session material.
     return {
         "status": "code_sent",
         "expires_in_seconds": 600,
-        "delivery_channel": channel_map.get(type_name, "unknown"),
-        "delivery_type": type_name,
-        "next_delivery_channel": channel_map.get(next_type_name, "unknown") if next_type_name else None,
-        "next_delivery_type": next_type_name,
-        "delivery_timeout_seconds": getattr(sent, "timeout", None),
-        "code_length": getattr(sent.type, "length", None),
+        **sent_code_metadata(sent),
     }
+
+
+@app.post("/telegram/auth/resend")
+async def auth_resend(user_id: str = Depends(current_user)):
+    require_telegram_config()
+    item = get_pending(user_id)
+    try:
+        sent = await item["client"].resend_code_request(
+            item["phone"], item["phone_code_hash"]
+        )
+        item["phone_code_hash"] = sent.phone_code_hash
+        item["expires_at"] = time.time() + 600
+        return {
+            "status": "code_resent",
+            "expires_in_seconds": 600,
+            **sent_code_metadata(sent),
+        }
+    except FloodWaitError as exc:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Telegram demande d'attendre {exc.seconds} secondes avant une nouvelle tentative.",
+        ) from None
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Telegram ne permet pas encore de renvoyer le code. Attends le délai indiqué puis réessaie.",
+        ) from None
 
 
 @app.post("/telegram/auth/code")
