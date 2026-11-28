@@ -23,6 +23,7 @@ from telethon.errors import (
 )
 from telethon.sessions import StringSession
 import qrcode
+import httpx
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 API_ID = int(os.environ.get("TELEGRAM_API_ID", "0"))
@@ -65,6 +66,11 @@ class CodeRequest(BaseModel):
 
 class PasswordRequest(BaseModel):
     password: str = Field(min_length=1, max_length=256)
+
+
+class CollectRequest(BaseModel):
+    group_id: str = Field(min_length=1, max_length=32)
+    limit: int = Field(default=50, ge=1, le=100)
 
 
 def require_telegram_config() -> None:
@@ -492,6 +498,133 @@ async def telegram_groups(user_id: str = Depends(current_user)):
         raise HTTPException(status_code=429, detail=f"Telegram demande d'attendre {exc.seconds} secondes.") from None
     except Exception:
         raise HTTPException(status_code=502, detail="Impossible de récupérer les groupes accessibles.") from None
+    finally:
+        await client.disconnect()
+
+
+async def supabase_rest_write(table: str, rows: list[dict[str, Any]], authorization: str, params: str = "") -> list[dict[str, Any]]:
+    api_key = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
+    if not api_key:
+        raise HTTPException(status_code=503, detail="La clé publique Supabase manque dans la configuration du serveur.")
+    url = f"{SUPABASE_URL}/rest/v1/{table}{params}"
+    headers = {
+        "apikey": api_key,
+        "Authorization": authorization,
+        "Content-Type": "application/json",
+        "Prefer": "resolution=merge-duplicates,return=representation",
+    }
+    async with httpx.AsyncClient(timeout=25) as http:
+        response = await http.post(url, json=rows, headers=headers)
+    if response.status_code >= 400:
+        logger.error("Supabase write failed for %s (HTTP %s)", table, response.status_code)
+        raise HTTPException(status_code=502, detail="Enregistrement des données impossible dans la base ORVYN.")
+    try:
+        return response.json()
+    except Exception:
+        return []
+
+
+@app.post("/telegram/collect")
+async def telegram_collect(
+    body: CollectRequest,
+    authorization: str | None = Header(default=None),
+    user_id: str = Depends(current_user),
+):
+    """Collect text/media metadata only from public Telegram groups/channels the user can access."""
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Authentification requise.")
+    if not re.fullmatch(r"-?[0-9]+", body.group_id):
+        raise HTTPException(status_code=422, detail="Identifiant de groupe invalide.")
+    client = await authorized_client(user_id)
+    try:
+        entity = await client.get_entity(int(body.group_id))
+        if not (getattr(entity, "megagroup", False) or getattr(entity, "broadcast", False)):
+            raise HTTPException(status_code=404, detail="Ce chat n'est pas un groupe ou canal.")
+        username = getattr(entity, "username", None)
+        if not username:
+            raise HTTPException(status_code=403, detail="La collecte est limitée aux groupes et canaux publics avec un nom d'utilisateur.")
+        title = getattr(entity, "title", None) or username
+        public_url = f"https://t.me/{username}"
+        account_rows = await supabase_rest_write(
+            "tracked_accounts",
+            [{
+                "user_id": user_id,
+                "platform": "telegram",
+                "handle": f"@{username}",
+                "public_url": public_url,
+                "status": "active",
+                "record": {
+                    "telegram_id": str(entity.id),
+                    "title": title,
+                    "kind": "channel" if getattr(entity, "broadcast", False) else "group",
+                    "members_count": getattr(entity, "participants_count", None),
+                    "verified": bool(getattr(entity, "verified", False)),
+                },
+            }],
+            authorization,
+            "?on_conflict=user_id,platform,handle",
+        )
+        if not account_rows:
+            # PostgREST may return no rows for an existing record when merge returns minimal data.
+            async with httpx.AsyncClient(timeout=20) as http:
+                lookup = await http.get(
+                    f"{SUPABASE_URL}/rest/v1/tracked_accounts",
+                    params={"select": "id", "user_id": f"eq.{user_id}", "platform": "eq.telegram", "handle": f"eq.@{username}", "limit": "1"},
+                    headers={"apikey": os.environ.get("SUPABASE_PUBLISHABLE_KEY", ""), "Authorization": authorization},
+                )
+            if lookup.status_code >= 400 or not lookup.json():
+                raise HTTPException(status_code=502, detail="Impossible de retrouver la source suivie dans ORVYN.")
+            account_id = lookup.json()[0]["id"]
+        else:
+            account_id = account_rows[0]["id"]
+
+        observations = []
+        async for message in client.iter_messages(entity, limit=body.limit):
+            content = (message.message or "").strip()
+            if not content and not message.media:
+                continue
+            observations.append({
+                "account_id": account_id,
+                "user_id": user_id,
+                "source_name": "Telegram",
+                "source_url": public_url,
+                "source_record_id": str(message.id),
+                "event_type": "public_post",
+                "content_text": content or None,
+                "published_at": message.date.isoformat() if message.date else None,
+                "observed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "metadata": {
+                    "telegram_group_id": str(entity.id),
+                    "group_title": title,
+                    "message_id": str(message.id),
+                    "has_media": bool(message.media),
+                    "views": getattr(message, "views", None),
+                    "forwards": getattr(message, "forwards", None),
+                },
+            })
+        saved = 0
+        if observations:
+            await supabase_rest_write(
+                "observations",
+                observations,
+                authorization,
+                "?on_conflict=account_id,source_record_id",
+            )
+            saved = len(observations)
+        return {
+            "status": "collected",
+            "source": {"title": title, "username": username, "url": public_url},
+            "fetched": len(observations),
+            "saved_or_updated": saved,
+            "note": "Seuls les posts accessibles d'une source publique sont collectés. Les médias ne sont pas téléchargés.",
+        }
+    except HTTPException:
+        raise
+    except FloodWaitError as exc:
+        raise HTTPException(status_code=429, detail=f"Telegram demande d'attendre {exc.seconds} secondes.") from None
+    except Exception as exc:
+        logger.warning("Telegram collection failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="La collecte Telegram a échoué. Réessaie plus tard.") from None
     finally:
         await client.disconnect()
 
