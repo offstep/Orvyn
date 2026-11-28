@@ -141,9 +141,9 @@ function Stat({icon,label,value,note,status=false}:{icon:React.ReactNode;label:s
 function App() {
   const [session, setSession] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [email, setEmail] = useState("");
   const [notice, setNotice] = useState("");
   const [sending, setSending] = useState(false);
+
   useEffect(() => {
     let active = true;
     supabase.auth.getSession().then(({ data, error }) => {
@@ -155,13 +155,25 @@ function App() {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
     return () => { active = false; subscription.unsubscribe(); };
   }, []);
-  async function signIn(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setSending(true); setNotice("");
-    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: window.location.origin + window.location.pathname } });
-    setSending(false); setNotice(error ? error.message : "Lien de connexion envoyé. Vérifie ta boîte mail.");
+
+  async function signInWithGoogle() {
+    setSending(true);
+    setNotice("");
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: window.location.origin + window.location.pathname,
+        queryParams: { access_type: "offline", prompt: "select_account" }
+      }
+    });
+    if (error) {
+      setSending(false);
+      setNotice(error.message);
+    }
   }
+
   if (loading) return <div className="auth-screen"><div className="auth-card"><div className="brand-mark">O</div><h1>ORVYN</h1><p>Connexion sécurisée en cours…</p></div></div>;
-  if (!session?.user) return <div className="auth-screen"><form className="auth-card" onSubmit={signIn}><div className="brand-mark">O</div><div className="auth-eyebrow">DIGITAL INTELLIGENCE</div><h1>Welcome back.</h1><p>Connecte-toi à ton espace ORVYN avec un lien sécurisé envoyé par e-mail.</p><label htmlFor="orvyn-email">Adresse e-mail</label><input id="orvyn-email" type="email" required value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com"/><button className="primary-button auth-submit" type="submit" disabled={sending}>{sending ? "Envoi…" : "Recevoir mon lien de connexion"}</button>{notice && <div className="auth-notice">{notice}</div>}<span className="auth-foot">Accès réservé aux comptes autorisés.</span></form></div>;
+  if (!session?.user) return <div className="auth-screen"><div className="auth-card"><div className="brand-mark">O</div><div className="auth-eyebrow">DIGITAL INTELLIGENCE</div><h1>Welcome back.</h1><p>Connecte-toi à ton espace ORVYN avec ton compte Google.</p><button className="google-button" type="button" onClick={signInWithGoogle} disabled={sending}><span className="google-g">G</span>{sending ? "Redirection…" : "Continuer avec Google"}</button>{notice && <div className="auth-notice">{notice}</div>}<span className="auth-foot">Connexion sécurisée · Accès réservé aux comptes autorisés.</span></div></div>;
   return <><div className="auth-session-bar"><span>Connecté : {session.user.email}</span><button onClick={() => supabase.auth.signOut()}>Se déconnecter</button></div><Workspace userId={session.user.id}/></>;
 }
 export default App;
