@@ -34,7 +34,9 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
   const commit = useCallback(
     (next: Database) => {
       setDb(next);
-      void repository.save(next).catch((error) => {\n        console.error('ORVYN: échec de synchronisation avec Supabase', error);\n      });
+      void repository.save(next).catch((error) => {
+        console.error('ORVYN: échec de synchronisation avec Supabase', error);
+      });
     },
     [repository],
   );
