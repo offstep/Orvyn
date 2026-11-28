@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { LuUsers, LuEye, LuFolderOpen, LuTriangleAlert, LuScrollText, LuSend, LuFileSearch, LuClock, LuActivity, LuShieldAlert, LuArrowRight } from 'react-icons/lu';
-import { ActionRow, CardSkeleton, EmptyState, SectionTitle, Skeleton, StatCard, DemoBadge, useToast } from '../components/ui';
+import { ActionRow, CardSkeleton, EmptyState, SectionTitle, Skeleton, StatCard, useToast } from '../components/ui';
 import { useStore } from '../store/store';
 import { STATUS_LABEL, parseUsername, relativeTime } from '../lib';
 import type { LogEntry } from '../types';
@@ -17,7 +17,7 @@ export function LogRow({ entry, onOpen }: { entry: LogEntry; onOpen?: () => void
       </span>
       <span className="list-main">
         <span className="list-title">
-          {entry.title} {entry.isDemo && <DemoBadge />}
+          {entry.title}
         </span>
         {entry.detail && <span className="list-sub">{entry.detail}</span>}
       </span>
@@ -213,9 +213,6 @@ export function Dashboard({ go, openDossier }: { go: (s: Screen) => void; openDo
           </section>
         </aside>
       </div>
-      <p className="legal">
-        Les entrées marquées « Démo · fictif » sont des exemples inventés pour la démonstration.
-      </p>
     </>
   );
 }
