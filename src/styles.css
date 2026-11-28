@@ -388,3 +388,40 @@ h1, h2, h3, h4, p { margin: 0; }
 .dossier-bar-id .badge { margin-top: 4px; }
 @media (max-width: 460px) { .hide-sm { display: none; } .dossier-bar .btn.small { width: 42px; height: 42px; padding: 0; } }
 \n\n/* ───── Authentification Supabase ───── */\n.auth-screen { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--bg); }\n.auth-card { width: min(100%, 480px); padding: 38px 30px; display: grid; justify-items: start; gap: 18px; }\n.auth-brand { font-size: 32px; font-weight: 900; font-style: italic; letter-spacing: -0.05em; }\n.auth-kicker { color: var(--violet); font-size: 11px; font-weight: 800; letter-spacing: .14em; }\n.auth-card h1 { font-size: clamp(30px, 7vw, 42px); line-height: 1.05; letter-spacing: -.045em; }\n.auth-copy { color: var(--ink-2); line-height: 1.65; font-size: 15px; }\n.auth-button { width: 100%; margin-top: 6px; }\n.auth-foot { color: var(--ink-3); font-size: 12px; line-height: 1.5; }\n.auth-error { color: var(--red); font-size: 13px; overflow-wrap: anywhere; }\n
+
+/* ───── Correctif robuste : fenêtre du dossier sur mobile et desktop ───── */
+.modal-root:has(.dossier) {
+  z-index: 1000;
+}
+.modal-dossier {
+  display: block !important;
+  position: relative;
+  width: min(920px, 100%);
+  height: calc(100dvh - 32px) !important;
+  min-height: min(520px, calc(100dvh - 32px));
+  max-height: calc(100dvh - 32px) !important;
+  overflow: hidden !important;
+  background: #fff !important;
+}
+.dossier {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  overflow: hidden;
+  background: #fff;
+}
+.dossier > .cover {
+  background: #f5eed9;
+}
+@media (max-width: 460px) {
+  .modal-root:has(.dossier) { padding: 8px; }
+  .modal-dossier {
+    height: calc(100dvh - 16px) !important;
+    min-height: calc(100dvh - 16px);
+    max-height: calc(100dvh - 16px) !important;
+    border-radius: 24px;
+  }
+  .dossier { border-radius: 24px; }
+  .dossier > .cover, .dossier-inner { border-radius: 24px; }
+}
