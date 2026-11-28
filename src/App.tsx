@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { LuShieldCheck, LuRefreshCw, LuBell, LuLogOut, LuTriangleAlert } from 'react-icons/lu';
-import { useAuth } from './auth/auth';
-import { Avatar, BottomNav, EmptyState, Header, Modal, ModalHeader, ToastProvider, useToast, type Screen } from './components/ui';
+import { LuShieldCheck, LuRefreshCw, LuBell } from 'react-icons/lu';
+import { BottomNav, EmptyState, Header, Modal, ModalHeader, ToastProvider, useToast, type Screen } from './components/ui';
 import { AddAccountModal, ConfirmDeleteModal } from './components/AccountModals';
 import { Dashboard, LogRow } from './screens/Dashboard';
 import { AccountsScreen } from './screens/Accounts';
@@ -22,7 +21,6 @@ export default function App() {
 function Shell() {
   const { db, removeAccount, resetDemo } = useStore();
   const toast = useToast();
-  const { session, logout } = useAuth();
   const [screen, setScreen] = useState<Screen>('home');
   const [adding, setAdding] = useState(false);
   const [dossierId, setDossierId] = useState<string | null>(null);
@@ -76,24 +74,10 @@ function Shell() {
       )}
       {panel === 'session' && (
         <Modal onClose={() => setPanel(null)} label="Session">
-          <ModalHeader title="Session" subtitle={session?.mode === 'telegram' ? 'Connecté avec Telegram' : 'Mode démonstration'} />
-          {session && (
-            <div className="preview-row">
-              <Avatar account={{ username: session.username ?? 'U', displayName: session.name, avatarUrl: session.photoUrl }} size={44} />
-              <div>
-                <strong>{session.name}</strong>
-                <small>{session.username ? `@${session.username}` : 'Compte local'}{session.telegramId ? ` · ID ${session.telegramId}` : ''}</small>
-              </div>
-            </div>
-          )}
-          {session?.mode === 'telegram' && !session.verified && (
-            <p className="note danger"><LuTriangleAlert size={16} /> Identité Telegram non vérifiée côté serveur (prototype). Ne l’utilisez pas pour protéger des données sensibles.</p>
-          )}
-          <p className="note"><LuShieldCheck size={16} /> Les données sont stockées uniquement dans ce navigateur. Supabase et le collecteur Telegram ne sont pas encore connectés.</p>
+          <ModalHeader title="Session locale" subtitle="Prototype front-end ORVYN" />
+          <p className="note"><LuShieldCheck size={16} /> ORVYN utilise votre session connectée et synchronise les données prises en charge avec Supabase. La collecte Telegram publique est disponible depuis les signaux d’un dossier.</p>
+          <p className="note">ORVYN ne consulte que des informations publiques Telegram. Messages privés, connexions et statuts masqués sont hors de portée et ne sont jamais simulés.</p>
           <div className="modal-actions">
-            <button className="btn danger" onClick={() => { setPanel(null); logout(); }}>
-              <LuLogOut size={16} /> Se déconnecter
-            </button>
             <button
               className="btn ghost"
               onClick={async () => {
