@@ -6,9 +6,9 @@ import { API_URL } from '../services/telegram-api';
 
 const FAQ: [string, string][] = [
   ['Comment connecter mon compte Telegram ?', 'Ouvrez « Mon compte » (ou le bouton Telegram en haut), choisissez QR code ou téléphone. Pour le QR : Telegram → Paramètres → Appareils → Connecter un appareil. Si la double authentification est active, ORVYN vous demandera votre mot de passe Telegram.'],
-  ['Que lit exactement ORVYN ?', 'Uniquement la liste des groupes et chaînes visibles depuis votre propre compte, et les aperçus publics des canaux que vous ouvrez en dossier. Aucun message privé, statut masqué, numéro ou adresse IP d’autres utilisateurs.'],
-  ['Pourquoi n’y a-t-il ni photo, ni description, ni nombre de membres ?', 'Le serveur ne fournit pas encore ces informations. Elles apparaîtront dans la fiche du groupe dès qu’elles seront disponibles ; ORVYN n’affiche jamais d’estimation.'],
-  ['Où sont stockés mes favoris et collections ?', 'Sur cet appareil, dans votre navigateur, séparés par compte. Ils ne sont pas encore synchronisés entre appareils.'],
+  ['Que lit exactement ORVYN ?', 'Uniquement les champs publics du compte individuel ciblé : identifiant, nom, bio et indicateurs de confiance disponibles. Aucun message privé, statut masqué, numéro ou adresse IP d’autres utilisateurs.'],
+  ['Pourquoi certaines informations de profil sont-elles indisponibles ?', 'Telegram ne rend pas tous les champs accessibles. ORVYN ne fabrique jamais de données manquantes.'],
+  ['Quelles données ORVYN collecte-t-il ?', 'Uniquement les métadonnées publiques des profils que vous choisissez. Aucun dialogue, message privé, numéro, adresse IP ou statut caché n’est consulté.'],
   ['Comment tout effacer ?', 'Dans « Mon compte » → Zone sensible : déconnecter Telegram (supprime la session chiffrée du serveur) et supprimer vos données ORVYN.'],
 ];
 
