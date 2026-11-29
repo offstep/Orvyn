@@ -11,11 +11,24 @@ type FeedMode = 'authored' | 'mentions';
 export function MessagesTab({ account }: { account: TgAccount }) {
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<FeedMode>('authored');
-  const { applyCollectedPosts, applyAuthoredPosts } = useStore();
+  const { applyCollectedPosts, applyAuthoredPosts, applyProfileSnapshot } = useStore();
   const [collecting, setCollecting] = useState(false);
   const [collectError, setCollectError] = useState<string | null>(null);
   const [collectInfo, setCollectInfo] = useState<string | null>(null);
   const [nextOffsetRate, setNextOffsetRate] = useState<number | null>(null);
+  const collectDeepResearch = async () => {
+    setCollecting(true); setCollectError(null); setCollectInfo(null); setNextOffsetRate(null);
+    try {
+      const result = await api<any>('/telegram/public-research/' + encodeURIComponent(account.username));
+      const toPosts = (items: any[]): Post[] => items.map((post) => ({ id: post.id, at: post.at, excerpt: post.excerpt, url: post.url, sourceUsername: post.source_username, sourceTitle: post.source_title }));
+      applyProfileSnapshot(account.id, result.target);
+      applyAuthoredPosts(account.id, toPosts(result.authored_publications));
+      applyCollectedPosts(account.id, toPosts(result.public_mentions), { title: result.target.display_name, description: result.target.bio });
+      setNextOffsetRate(result.collection.next_mentions_cursor ?? null);
+      setCollectInfo('Collecte approfondie : ' + result.collection.counts.authored + ' publication(s) attribuée(s), ' + result.collection.counts.mentions + ' mention(s) publique(s), ' + result.collection.counts.overlap + ' chevauchement(s). ' + result.collection.coverage.note);
+    } catch (error) { setCollectError(error instanceof Error ? error.message : 'La collecte approfondie a échoué.'); }
+    finally { setCollecting(false); }
+  };
   const collectMentions = async (cursor: number | null = null) => {
     setCollecting(true); setCollectError(null); setCollectInfo(null);
     try {
@@ -49,6 +62,7 @@ export function MessagesTab({ account }: { account: TgAccount }) {
     </div>
     <div className="messages-intro"><div className="messages-avatar">{(account.displayName || account.username).slice(0,1).toUpperCase()}</div><div><strong>@{account.username}</strong><small>{mode==='authored'?'Messages de groupes publics attribués à cet utilisateur par Telegram.':'Publications de tiers mentionnant explicitement ce compte.'}</small></div></div>
     <div className="messages-actions">
+      <button className="btn primary" onClick={() => void collectDeepResearch()} disabled={collecting}>{collecting ? "Collecte en cours…" : "Lancer la collecte approfondie"}</button>
       <button className="btn secondary" onClick={()=>void (mode==='authored'?collectAuthored():collectMentions(null))} disabled={collecting}>{collecting?'Recherche en cours…':mode==='authored'?'Rechercher ses messages publics':'Rechercher les mentions publiques'}</button>
       {mode==='mentions' && nextOffsetRate!==null && <button className="btn secondary" onClick={()=>void collectMentions(nextOffsetRate)} disabled={collecting}>Charger le lot suivant</button>}
     </div>
