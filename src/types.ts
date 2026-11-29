@@ -10,6 +10,8 @@ export interface Post {
   url: string | null;
   sourceUsername?: string | null;
   sourceTitle?: string | null;
+  authorAttribution?: 'target' | 'other' | 'unknown';
+  authorUsername?: string | null;
 }
 
 export interface Mention {
