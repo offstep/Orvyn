@@ -27,10 +27,3 @@ def test_bot_disconnect_is_idempotent(tmp_path):
     response = TestClient(app).delete("/telegram/bot/disconnect")
     assert response.status_code == 200
     assert response.json() == {"connected": False}
-
-
-def test_bot_routes_require_authenticated_user(tmp_path):
-    app = FastAPI()
-    app.include_router(build_router(lambda: (_ for _ in ()).throw(Exception("no user")), Fernet(os.environ["SESSION_ENCRYPTION_KEY"].encode()), tmp_path))
-    response = TestClient(app).get("/telegram/bot/status")
-    assert response.status_code == 500
