@@ -8,13 +8,15 @@ import { SignalsTab } from './tabs/SignalsTab';
 import { TimelineTab } from './tabs/TimelineTab';
 import { EvidenceTab } from './tabs/EvidenceTab';
 import { AnalysisTab } from './tabs/AnalysisTab';
+import { MessagesTab } from './MessagesTab';
 
 const TABS = [
   { id: 'identity', n: '01', label: 'Identité numérique' },
-  { id: 'signals', n: '02', label: 'Signaux et activité' },
-  { id: 'timeline', n: '03', label: 'Chronologie' },
-  { id: 'evidence', n: '04', label: 'Éléments de preuve' },
-  { id: 'analysis', n: '05', label: 'Analyse' },
+  { id: 'messages', n: '02', label: 'Messages' },
+  { id: 'signals', n: '03', label: 'Signaux et activité' },
+  { id: 'timeline', n: '04', label: 'Chronologie' },
+  { id: 'evidence', n: '05', label: 'Éléments de preuve' },
+  { id: 'analysis', n: '06', label: 'Analyse' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
@@ -93,6 +95,7 @@ function DossierBody({ accountId }: { accountId: string }) {
           ) : (
             <div className="fade-in">
               {tab === 'identity' && <IdentityTab account={account} />}
+              {tab === 'messages' && <MessagesTab account={account} />}
               {tab === 'signals' && <SignalsTab account={account} />}
               {tab === 'timeline' && <TimelineTab account={account} />}
               {tab === 'evidence' && <EvidenceTab account={account} />}
