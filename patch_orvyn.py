@@ -576,7 +576,8 @@ export function UsageScreen() {
     </>
   );
 }
-'''\np('src/screens/Usage.tsx').write_text(usage_screen);
+'''
+p('src/screens/Usage.tsx').write_text(usage_screen);
 \nprint("ORVYN personal-account/message patch applied")
 
 relations_tab = r'''import { LuNetwork, LuExternalLink, LuMessageSquare } from 'react-icons/lu';
