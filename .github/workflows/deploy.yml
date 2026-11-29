@@ -33,10 +33,10 @@ jobs:
           test -f "$RUNNER_TEMP/orvyn-beige/public/manifest.webmanifest"
           test -f "$RUNNER_TEMP/orvyn-beige/public/sw.js"
 
-      - name: Inspect exact integration files
+      - name: Inspect message and tracking files
         working-directory: ${{ runner.temp }}/orvyn-beige
         run: |
-          for f in src/shell/routes.ts src/shell/Shell.tsx src/screens/Accounts.tsx src/pages/Overview.tsx src/types.ts src/store/store.tsx src/investigation/Dossier.tsx src/main.tsx; do
+          for f in src/investigation/Dossier.tsx src/investigation/tabs/SignalsTab.tsx src/services/telegram-public.ts src/services/telegram-api.ts src/telegram/TelegramContext.tsx src/pages/Overview.tsx src/pages/Explore.tsx; do
             echo "===== $f ====="
             cat "$f"
           done
