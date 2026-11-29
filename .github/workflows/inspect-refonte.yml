@@ -1,0 +1,21 @@
+name: Inspect ORVYN refonte archive
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/inspect-refonte.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect archive
+        run: |
+          set -e
+          echo '--- ZIP CONTENTS ---'
+          unzip -l orvyn-refonte.zip | head -120
+          echo '--- ROOT PACKAGE ---'
+          unzip -p orvyn-refonte.zip '*/package.json' 2>/dev/null | head -100 || true
