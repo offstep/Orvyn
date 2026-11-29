@@ -30,7 +30,7 @@ from telethon.sessions import StringSession
 from telethon.tl.types import User
 from telethon.tl.functions.users import GetFullUserRequest
 import qrcode
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 API_ID = int(os.environ.get("TELEGRAM_API_ID", "0"))
@@ -561,7 +561,7 @@ async def _wikimedia_public_index(username: str) -> dict[str, Any]:
             title = item.get("title") or ""
             normalized = _external_index_item("Wikimedia", {
                 "title": title,
-                "url": "https://en.wikipedia.org/wiki/" + title.replace(" ", "_"),
+                "url": "https://en.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe="()"),
                 "snippet": re.sub(r"<[^>]+>", "", item.get("snippet") or ""),
             })
             if normalized:
