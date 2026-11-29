@@ -968,10 +968,6 @@ async def telegram_public_mentions(
 
 
 # Per-user Bot API tokens are encrypted at rest and never returned.
-from telegram_bots import build_router as build_telegram_bot_router
-app.include_router(build_telegram_bot_router(current_user, fernet, DATA_DIR))
-
-# Per-user Bot API tokens are encrypted at rest and never returned.
 if __package__:
     from .telegram_bots import build_router as build_telegram_bot_router
 else:  # Running as `uvicorn main:app` from the backend directory.
