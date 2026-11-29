@@ -105,18 +105,15 @@ replace("src/components/AccountModals.tsx", 'title="Ajouter un compte"', 'title=
 replace("src/components/AccountModals.tsx", 'toast(`@${username} ajouté — dossier ${acc.caseNo}`)', 'toast(`@${username} est maintenant suivi`)')
 
 # Dossier gets dedicated Messages and Relations tabs.
-replace("src/investigation/Dossier.tsx",
-        "import { AnalysisTab } from './tabs/AnalysisTab';",
-        "import { AnalysisTab } from './tabs/AnalysisTab';\\nimport { MessagesTab } from './tabs/MessagesTab';\\nimport { RelationsTab } from './tabs/RelationsTab';")
-replace("src/investigation/Dossier.tsx",
-        "  { id: 'signals', n: '02', label: 'Signaux et activité' },\\n  { id: 'timeline', n: '03', label: 'Chronologie' },",
-        "  { id: 'signals', n: '02', label: 'Signaux et activité' },\\n  { id: 'messages', n: '03', label: 'Messages' },\\n  { id: 'relations', n: '04', label: 'Relations publiques' },\\n  { id: 'timeline', n: '05', label: 'Chronologie' },")
-replace("src/investigation/Dossier.tsx",
-        "  { id: 'evidence', n: '04', label: 'Éléments de preuve' },\\n  { id: 'analysis', n: '05', label: 'Analyse' },",
-        "  { id: 'evidence', n: '06', label: 'Éléments de preuve' },\\n  { id: 'analysis', n: '07', label: 'Analyse' },")
-replace("src/investigation/Dossier.tsx",
-        "{tab === 'signals' && <SignalsTab account={account} />}\\n              {tab === 'timeline' && <TimelineTab account={account} />}",
-        "{tab === 'signals' && <SignalsTab account={account} />}\\n              {tab === 'messages' && <MessagesTab account={account} />}\\n              {tab === 'relations' && <RelationsTab account={account} />}\\n              {tab === 'timeline' && <TimelineTab account={account} />}")
+dossier = p('src/investigation/Dossier.tsx')
+dtext = dossier.read_text()
+if "import { MessagesTab }" not in dtext:
+    dtext = dtext.replace("import { AnalysisTab } from './tabs/AnalysisTab';", "import { AnalysisTab } from './tabs/AnalysisTab';\\nimport { MessagesTab } from './tabs/MessagesTab';\\nimport { RelationsTab } from './tabs/RelationsTab';", 1)
+if "id: 'relations'" not in dtext:
+    dtext = dtext.replace("  { id: 'signals', n: '02', label: 'Signaux et activité' },", "  { id: 'signals', n: '02', label: 'Signaux et activité' },\\n  { id: 'messages', n: '03', label: 'Messages' },\\n  { id: 'relations', n: '04', label: 'Relations publiques' },", 1)
+if "tab === 'relations'" not in dtext:
+    dtext = dtext.replace("{tab === 'signals' && <SignalsTab account={account} />}", "{tab === 'signals' && <SignalsTab account={account} />}\\n              {tab === 'messages' && <MessagesTab account={account} />}\\n              {tab === 'relations' && <RelationsTab account={account />} />".replace('account={account />','account={account} />'), 1)
+dossier.write_text(dtext)
 
 replace("src/investigation/Dossier.tsx", 'Dossier d\'investigation', 'Dossier du compte')
 
