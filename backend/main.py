@@ -67,6 +67,7 @@ _rate_limits = {
     "/telegram/public-accounts/": (30, 60),
     "/telegram/public-research/": (10, 60),
     "/telegram/public-index/": (8, 60),
+    "/telegram/bot/": (20, 60),
 }
 
 def _rate_bucket_key(request: Request, route_key: str) -> str:
@@ -107,7 +108,7 @@ async def security_and_rate_limit(request: Request, call_next):
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-    if path.startswith("/telegram/auth/"):
+    if path.startswith("/telegram/auth/") or path.startswith("/telegram/bot/"):
         response.headers["Cache-Control"] = "no-store"
     return response
 app.add_middleware(
