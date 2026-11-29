@@ -13,7 +13,7 @@ interface Store {
   addEvidence: (id: string, e: Omit<Evidence, 'id' | 'collectedAt'>) => void;
   addTimelineEvent: (id: string, e: Pick<TimelineEvent, 'title' | 'detail' | 'at'>) => void;
   applyCollectedPosts: (id: string, posts: Post[], profile: { title: string | null; description: string | null }) => void;
-  applyProfileSnapshot: (id: string, profile: {id:string;username:string;display_name:string|null;bio:string|null;verified:boolean;scam:boolean;fake:boolean;bot:boolean;deleted:boolean;photo_available:boolean;observed_at:string;profile_url:string}) => void;
+  applyProfileSnapshot: (id: string, profile: {id:string;username:string;display_name:string|null;bio:string|null;verified:boolean;scam:boolean;fake:boolean;bot:boolean;deleted:boolean;photo_available:boolean;photo_id:string|null;observed_at:string;profile_url:string}) => void;
 }
 
 const empty: Database = { version: 1, counter: 0, accounts: [], log: [] };
