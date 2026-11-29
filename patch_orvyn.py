@@ -451,7 +451,7 @@ import { supabase } from '../../lib/supabase';
 import { formatDate } from '../../lib';
 import type { TgAccount } from '../../types';
 
-type MentionResult = { id: string; date: string; excerpt: string; url: string; source_username?: string | null; source_title?: string | null };
+type MentionResult = { id: string; date: string; excerpt: string; url: string; source_username?: string | null; source_title?: string | null; author_attribution?: 'target' | 'other' | 'unknown'; author_username?: string | null };
 
 export function MessagesTab({ account: a }: { account: TgAccount }) {
   const { applyCollectedPosts } = useStore();
@@ -466,7 +466,7 @@ export function MessagesTab({ account: a }: { account: TgAccount }) {
     try {
       const result = await api<{ posts: Array<{ id: string; at: string; excerpt: string; url: string; source_username?: string; source_title?: string }>; count: number }>('/telegram/public-authored/' + encodeURIComponent(a.username));
       const posts = result.posts || [];
-      applyCollectedPosts(a.id, posts.map((p) => ({ id: p.id, at: p.at, excerpt: p.excerpt, url: p.url })), null);
+      applyCollectedPosts(a.id, posts.map((p) => ({ id: p.id, at: p.at, excerpt: p.excerpt, url: p.url })), { username: a.username, title: null, description: null });
       await savePublicObservations(supabase, a.username, posts.map((p) => ({ sourceName: 'Telegram', sourceUrl: p.url, sourceRecordId: 'telegram-authored:' + p.id, eventType: 'public_post', contentText: p.excerpt, publishedAt: p.at, metadata: { author_attribution: 'target', author_username: a.username, source_username: p.source_username || null, source_title: p.source_title || null, identity_match: 'telegram_entity_confirmed' } })));
       await refreshSavedObservations();
       setMessage(posts.length + ' message(s) public(s) trouvé(s) et enregistré(s).');
@@ -575,6 +575,11 @@ message_source = message_source.replace(
         </>}
       </Section>
       <Section title="Messages du compte">""",
+    1,
+)
+message_source = message_source.replace(
+    "      setIndexResults(result);",
+    "      await savePublicObservations(supabase, a.username, (result.results || []).map((item: any) => ({ sourceName: item.provider || 'External index', sourceUrl: item.url, sourceRecordId: 'external-index:' + (item.provider || 'unknown') + ':' + item.url, eventType: 'other', contentText: item.snippet || item.title || null, publishedAt: item.published_at || null, metadata: { provider: item.provider || null, domain: item.domain || null, match_basis: item.match_basis || 'exact_username_query', identity_match: 'unverified' } })));\n      await refreshSavedObservations();\n      setIndexResults(result);",
     1,
 )
 message_file.write_text(message_source)
