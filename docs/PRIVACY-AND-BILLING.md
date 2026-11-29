@@ -54,3 +54,15 @@ Cette amélioration ne contourne aucune restriction Telegram et ne collecte ni c
 
 
 Les mentions publiques conservent également une attribution d'auteur à trois états : cible, autre auteur ou auteur non vérifiable. L'attribution utilise uniquement les identifiants d'expéditeur fournis avec le résultat public Telegram ; le username de l'auteur n'est affiché que si Telegram le fournit publiquement. Une attribution inconnue reste inconnue, sans déduction à partir du texte ou du groupe source.
+
+
+## Phase 9 — indexation multi-fournisseurs
+
+La route authentifiée `GET /telegram/public-index/{username}` interroge trois index publics indépendants :
+- Brave Search : découverte de pages publiques Telegram via une requête limitée aux domaines `t.me` et `telegram.me`. Le fournisseur est activé uniquement si `BRAVE_SEARCH_API_KEY` est configurée côté serveur.
+- GDELT DOC : recherche de références dans la presse et les contenus d'actualité indexés publiquement.
+- Wikimedia : recherche de pages encyclopédiques publiques.
+
+Les fournisseurs sont interrogés en parallèle. ORVYN normalise les URL HTTP(S), retire les doublons, conserve le fournisseur, le domaine, le titre, l'extrait et la date lorsqu'elle est fournie. Un fournisseur absent, limité ou indisponible ne bloque pas les autres.
+
+Les résultats GDELT et Wikimedia, comme toute correspondance hors Telegram, sont des correspondances textuelles du username et ne constituent jamais une preuve d'identité avec le compte Telegram cible. Ils restent séparés des publications Telegram attribuées et des mentions. Les clés d'API sont uniquement côté serveur. La route applique une limite de huit requêtes par minute et par utilisateur authentifié.
