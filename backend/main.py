@@ -422,7 +422,24 @@ async def telegram_public_account(username: str, user_id: str = Depends(current_
         first = getattr(entity, "first_name", None) or ""
         last = getattr(entity, "last_name", None) or ""
         display_name = " ".join(x for x in (first, last) if x).strip() or None
-        return {"id":str(entity.id),"username":getattr(entity,"username",None) or clean,"display_name":display_name,"bio":about or None,"verified":bool(getattr(entity,"verified",False)),"scam":bool(getattr(entity,"scam",False)),"fake":bool(getattr(entity,"fake",False)),"bot":bool(getattr(entity,"bot",False)),"deleted":bool(getattr(entity,"deleted",False)),"photo_available":bool(getattr(entity,"photo",None)),"observed_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),"profile_url":f"https://t.me/{getattr(entity,'username',None) or clean}"}
+        photo = getattr(entity, "photo", None)
+        photo_id = str(getattr(photo, "photo_id", "")) or None if photo else None
+        current_username = getattr(entity, "username", None) or clean
+        return {
+            "id": str(entity.id),
+            "username": current_username,
+            "display_name": display_name,
+            "bio": about or None,
+            "verified": bool(getattr(entity, "verified", False)),
+            "scam": bool(getattr(entity, "scam", False)),
+            "fake": bool(getattr(entity, "fake", False)),
+            "bot": bool(getattr(entity, "bot", False)),
+            "deleted": bool(getattr(entity, "deleted", False)),
+            "photo_available": bool(photo),
+            "photo_id": photo_id,
+            "observed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "profile_url": f"https://t.me/{current_username}",
+        }
     finally:
         await client.disconnect()
 
