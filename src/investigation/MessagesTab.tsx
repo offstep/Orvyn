@@ -20,7 +20,7 @@ export function MessagesTab({ account }: { account: TgAccount }) {
     setCollecting(true); setCollectError(null); setCollectInfo(null); setNextOffsetRate(null);
     try {
       const result = await api<any>('/telegram/public-research/' + encodeURIComponent(account.username));
-      const toPosts = (items: any[]): Post[] => items.map((post) => ({ id: post.id, at: post.at, excerpt: post.excerpt, url: post.url, sourceUsername: post.source_username, sourceTitle: post.source_title }));
+      const toPosts = (items: any[]): Post[] => items.map((post) => ({ id: post.id, at: post.at, excerpt: post.excerpt, url: post.url, sourceUsername: post.source_username, sourceTitle: post.source_title, authorAttribution: post.author_attribution, authorUsername: post.author_username }));
       applyProfileSnapshot(account.id, result.target);
       applyAuthoredPosts(account.id, toPosts(result.authored_publications));
       applyCollectedPosts(account.id, toPosts(result.public_mentions), { title: result.target.display_name, description: result.target.bio });
@@ -34,7 +34,7 @@ export function MessagesTab({ account }: { account: TgAccount }) {
     try {
       const suffix = cursor === null ? '' : `?offset_rate=${encodeURIComponent(String(cursor))}`;
       const result = await api<{posts:Post[];count:number;pages_scanned:number;has_more:boolean;next_offset_rate:number|null}>(`/telegram/public-mentions/${encodeURIComponent(account.username)}${suffix}`);
-      applyCollectedPosts(account.id, result.posts, { title: account.displayName, description: account.bio });
+      applyCollectedPosts(account.id, (result.posts as any[]).map((post) => ({ ...post, sourceUsername: post.source_username, sourceTitle: post.source_title, authorAttribution: post.author_attribution, authorUsername: post.author_username })), { title: account.displayName, description: account.bio });
       setNextOffsetRate(result.next_offset_rate ?? null);
       setCollectInfo(`${result.count} mention(s) publique(s) trouvée(s) sur ${result.pages_scanned} page(s).`);
     } catch (error) { setCollectError(error instanceof Error ? error.message : 'La collecte a échoué.'); }
@@ -72,9 +72,9 @@ export function MessagesTab({ account }: { account: TgAccount }) {
     <label className="messages-search"><LuSearch size={17}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Rechercher dans les publications…"/></label>
     {messages.length===0 ? <div className="messages-empty"><span><LuMessageSquareText size={24}/></span><strong>{activePosts.length===0?'Aucune publication enregistrée':'Aucun résultat'}</strong><p>{activePosts.length===0?(mode==='authored'?'Lance une recherche pour trouver les messages publics dont Telegram confirme que ce compte est l’auteur.':'Lance une recherche pour trouver les publications publiques qui mentionnent ce compte.'):'Essaie avec un autre mot-clé.'}</p></div> :
       <div className="messages-feed">{messages.map(post=><article className="public-message" key={post.id}>
-        <div className="public-message-head"><span className="messages-avatar small">{(post.sourceTitle||post.sourceUsername||account.username).slice(0,1).toUpperCase()}</span><div><strong>{post.sourceTitle||(post.sourceUsername?`@${post.sourceUsername}`:'Espace public')}</strong><small>{post.sourceUsername?`@${post.sourceUsername} · `:''}<LuCalendarDays size={12}/>{formatDate(post.at,true)}</small></div><span className="public-tag">{mode==='authored'?'AUTEUR CONFIRMÉ':'MENTION PUBLIQUE'}</span></div>
-        <p className="public-message-text">{post.excerpt}</p><div className="public-message-foot"><span>{mode==='authored'?'Publié par le compte cible':'Mention de @'+account.username}</span>{post.url&&<a href={post.url} target="_blank" rel="noreferrer">Voir la source <LuExternalLink size={13}/></a>}</div>
+        <div className="public-message-head"><span className="messages-avatar small">{(post.sourceTitle||post.sourceUsername||account.username).slice(0,1).toUpperCase()}</span><div><strong>{post.sourceTitle||(post.sourceUsername?`@${post.sourceUsername}`:'Espace public')}</strong><small>{post.sourceUsername?`@${post.sourceUsername} · `:''}<LuCalendarDays size={12}/>{formatDate(post.at,true)}</small></div><span className="public-tag">{mode==='authored'?'AUTEUR CONFIRMÉ':post.authorAttribution==='target'?'ÉCRIT PAR LA CIBLE':post.authorAttribution==='other'?'AUTRE AUTEUR':'AUTEUR INCONNU'}</span></div>
+        <p className="public-message-text">{post.excerpt}</p><div className="public-message-foot"><span>{mode==='authored'?'Publié par le compte cible':post.authorAttribution==='target'?'Auteur : compte cible':post.authorAttribution==='other'?(post.authorUsername?'Auteur public : @'+post.authorUsername:'Auteur distinct de la cible'):'Auteur non identifié'}</span>{post.url&&<a href={post.url} target="_blank" rel="noreferrer">Voir la source <LuExternalLink size={13}/></a>}</div>
       </article>)}</div>}
-    {mode==='mentions' && <p className="messages-disclaimer">Les mentions sont des messages publiés par des tiers. Elles ne sont pas attribuées au titulaire du profil.</p>}
+    {mode==='mentions' && <p className="messages-disclaimer">Les résultats de cette recherche mentionnent le username cible. ORVYN distingue les publications attribuées à la cible, à un autre auteur et celles dont l’auteur ne peut pas être vérifié.</p>}
   </Section>;
 }
