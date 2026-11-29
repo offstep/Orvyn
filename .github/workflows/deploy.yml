@@ -33,13 +33,11 @@ jobs:
           test -f "$RUNNER_TEMP/orvyn-beige/public/manifest.webmanifest"
           test -f "$RUNNER_TEMP/orvyn-beige/public/sw.js"
 
-      - name: Inspect message and tracking files
-        working-directory: ${{ runner.temp }}/orvyn-beige
+      - name: Apply personal-account and messages frontend patch
         run: |
-          for f in src/investigation/Dossier.tsx src/investigation/tabs/SignalsTab.tsx src/services/telegram-public.ts src/services/telegram-api.ts src/telegram/TelegramContext.tsx src/pages/Overview.tsx src/pages/Explore.tsx; do
-            echo "===== $f ====="
-            cat "$f"
-          done
+          cp patch_orvyn.py "$RUNNER_TEMP/orvyn-beige/patch_orvyn.py"
+          python3 "$RUNNER_TEMP/orvyn-beige/patch_orvyn.py"
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
