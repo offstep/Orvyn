@@ -1,7 +1,7 @@
-import { LuExternalLink, LuImage, LuHistory, LuShieldCheck, LuAlertTriangle } from 'react-icons/lu';
+import { LuExternalLink, LuImage, LuHistory } from 'react-icons/lu';
 import { Avatar } from '../../components/ui';
 import { Field, NoData, Section } from '../shared';
-import { profileUrl } from '../../lib';
+import { profileUrl, formatDate } from '../../lib';
 import type { TgAccount } from '../../types';
 
 export function IdentityTab({ account: a }: { account: TgAccount }) {
