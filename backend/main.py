@@ -538,11 +538,12 @@ async def telegram_collect(
     """Collect text/media metadata only from public Telegram groups/channels the user can access."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Authentification requise.")
-    if not re.fullmatch(r"-?[0-9]+", body.group_id):
-        raise HTTPException(status_code=422, detail="Identifiant de groupe invalide.")
+    source_ref = body.group_id.strip().lstrip("@")
+    if not source_ref:
+        raise HTTPException(status_code=422, detail="Source Telegram invalide.")
     client = await authorized_client(user_id)
     try:
-        entity = await client.get_entity(int(body.group_id))
+        entity = await client.get_entity(source_ref)
         if not (getattr(entity, "megagroup", False) or getattr(entity, "broadcast", False)):
             raise HTTPException(status_code=404, detail="Ce chat n'est pas un groupe ou canal.")
         username = getattr(entity, "username", None)
