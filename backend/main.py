@@ -440,59 +440,77 @@ async def telegram_disconnect(user_id: str = Depends(current_user)):
 
 @app.get("/telegram/public-mentions/{username}")
 async def telegram_public_mentions(username: str, user_id: str = Depends(current_user)):
-    """Search public Telegram posts that explicitly mention a target username."""
+    """Search paginated public Telegram posts that explicitly mention a target username."""
     clean = username.strip().lstrip("@")
     if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", clean):
         raise HTTPException(status_code=422, detail="Username Telegram invalide.")
     client = await authorized_client(user_id)
     try:
-        try:
-            result = await client(functions.messages.SearchGlobalRequest(
-                q=f"@{clean}",
-                filter=types.InputMessagesFilterEmpty(),
-                min_date=None,
-                max_date=None,
-                offset_rate=0,
-                offset_peer=types.InputPeerEmpty(),
-                offset_id=0,
-                limit=100,
-            ))
-        except FloodWaitError as exc:
-            raise HTTPException(status_code=429, detail=f"Telegram demande d'attendre {exc.seconds} secondes.") from None
-        except Exception as exc:
-            logger.warning("Telegram public mention search failed (%s)", type(exc).__name__)
-            raise HTTPException(status_code=502, detail="La recherche des publications publiques Telegram a échoué.") from None
-
-        chats = {getattr(chat, "id", None): chat for chat in getattr(result, "chats", [])}
+        posts_by_id: dict[str, dict[str, Any]] = {}
+        offset_rate = 0
+        pages_scanned = 0
+        max_pages = 10
+        has_more = False
         mention_pattern = re.compile(r"(?<![A-Za-z0-9_])@" + re.escape(clean) + r"(?![A-Za-z0-9_])", re.IGNORECASE)
-        posts = []
-        for message in getattr(result, "messages", []):
-            body = getattr(message, "message", None) or ""
-            if not body or not mention_pattern.search(body):
-                continue
-            peer = getattr(message, "peer_id", None)
-            channel_id = getattr(peer, "channel_id", None)
-            chat = chats.get(channel_id)
-            source_username = getattr(chat, "username", None) if chat else None
-            if not source_username:
-                continue
-            message_id = getattr(message, "id", None)
-            published = getattr(message, "date", None)
-            posts.append({
-                "id": f"{source_username}:{message_id}",
-                "at": published.isoformat() if published else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                "excerpt": body[:4000],
-                "url": f"https://t.me/{source_username}/{message_id}",
-                "source": source_username,
-                "source_title": getattr(chat, "title", None),
-            })
-        posts.sort(key=lambda post: post["at"], reverse=True)
+
+        while pages_scanned < max_pages:
+            try:
+                result = await client(functions.messages.SearchGlobalRequest(
+                    q=f"@{clean}",
+                    filter=types.InputMessagesFilterEmpty(),
+                    min_date=None,
+                    max_date=None,
+                    offset_rate=offset_rate,
+                    offset_peer=types.InputPeerEmpty(),
+                    offset_id=0,
+                    limit=100,
+                ))
+            except FloodWaitError as exc:
+                raise HTTPException(status_code=429, detail=f"Telegram demande d'attendre {exc.seconds} secondes.") from None
+            except Exception as exc:
+                logger.warning("Telegram public mention search failed (%s)", type(exc).__name__)
+                raise HTTPException(status_code=502, detail="La recherche des publications publiques Telegram a échoué.") from None
+
+            pages_scanned += 1
+            chats = {getattr(chat, "id", None): chat for chat in getattr(result, "chats", [])}
+            for message in getattr(result, "messages", []):
+                body = getattr(message, "message", None) or ""
+                if not body or not mention_pattern.search(body):
+                    continue
+                peer = getattr(message, "peer_id", None)
+                channel_id = getattr(peer, "channel_id", None)
+                chat = chats.get(channel_id)
+                source_username = getattr(chat, "username", None) if chat else None
+                if not source_username:
+                    continue
+                message_id = getattr(message, "id", None)
+                published = getattr(message, "date", None)
+                post_id = f"{source_username}:{message_id}"
+                posts_by_id[post_id] = {
+                    "id": post_id,
+                    "at": published.isoformat() if published else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "excerpt": body[:4000],
+                    "url": f"https://t.me/{source_username}/{message_id}",
+                    "source": source_username,
+                    "source_title": getattr(chat, "title", None),
+                }
+
+            next_rate = getattr(result, "next_rate", None)
+            if not next_rate or next_rate == offset_rate or not getattr(result, "messages", None):
+                has_more = False
+                break
+            offset_rate = next_rate
+            has_more = pages_scanned == max_pages
+
+        posts = sorted(posts_by_id.values(), key=lambda post: post["at"], reverse=True)
         return {
             "target_username": clean,
             "collected_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "searched_public_messages": True,
             "posts": posts,
             "count": len(posts),
+            "pages_scanned": pages_scanned,
+            "has_more": has_more,
         }
     finally:
         await client.disconnect()
