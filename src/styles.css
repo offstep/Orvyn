@@ -435,3 +435,18 @@ h1, h2, h3, h4, p { margin: 0; }
 .callout strong { font-size:.9rem; }
 .callout span { font-size:.92rem; }
 .callout small { opacity:.7; }
+
+
+.relation-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; }
+.relation-card { display:flex; align-items:center; gap:8px; padding:11px 12px; border:1px solid var(--border,#d8dce3); border-radius:10px; }
+.relation-node { font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.relation-line { flex:1; height:1px; background:currentColor; opacity:.2; }
+.relation-count { font-size:.78rem; opacity:.7; white-space:nowrap; }
+.relation-note { margin-top:10px; }
+.public-timeline { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:0; }
+.public-timeline li { display:flex; gap:12px; padding:12px 0; border-bottom:1px solid var(--border,#d8dce3); }
+.timeline-dot { width:9px; height:9px; margin-top:6px; border-radius:50%; border:2px solid currentColor; flex:0 0 auto; }
+.timeline-main { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.timeline-main strong { font-size:.9rem; }
+.timeline-main span { overflow-wrap:anywhere; }
+.timeline-main small { opacity:.65; }
