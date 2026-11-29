@@ -549,3 +549,130 @@ export function RelationsTab({ account: a }: { account: TgAccount }) {
 }
 '''
 p('src/investigation/tabs/RelationsTab.tsx').write_text(relations_tab)
+
+# Phase 4: chronological evidence timeline for personal-account dossiers.
+timeline_tab = r'''import { useMemo, useState } from 'react';
+import { LuClock3, LuExternalLink, LuFilter, LuMessageSquare, LuAtSign, LuUserRound } from 'react-icons/lu';
+import { Section } from '../shared';
+import { EmptyState } from '../../components/ui';
+import { formatDate } from '../../lib';
+import type { TgAccount } from '../../types';
+
+type TimelineEvent = {
+  key: string;
+  kind: 'message' | 'mention' | 'profile';
+  title: string;
+  detail: string;
+  publishedAt: string | null;
+  observedAt: string | null;
+  sourceUrl: string | null;
+  verification: string;
+};
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
+function asText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null;
+}
+
+export function TimelineTab({ account }: { account: TgAccount }) {
+  const [kind, setKind] = useState<'all' | TimelineEvent['kind']>('all');
+  const events = useMemo(() => {
+    const result: TimelineEvent[] = [];
+    for (const raw of (account.posts || []) as unknown[]) {
+      const p = asRecord(raw);
+      const id = asText(p.id) || asText(p.url) || String(result.length);
+      result.push({
+        key: 'post:' + id,
+        kind: 'message',
+        title: 'Message public du compte',
+        detail: asText(p.excerpt) || 'Contenu non disponible.',
+        publishedAt: asText(p.at) || asText(p.date) || null,
+        observedAt: asText(p.collectedAt) || asText(p.collected_at) || null,
+        sourceUrl: asText(p.url),
+        verification: 'Auteur confirmé par Telegram',
+      });
+    }
+    for (const raw of ((account as unknown as Record<string, unknown>).mentions || []) as unknown[]) {
+      const p = asRecord(raw);
+      const id = asText(p.id) || asText(p.url) || String(result.length);
+      result.push({
+        key: 'mention:' + id,
+        kind: 'mention',
+        title: 'Mention publique',
+        detail: asText(p.excerpt) || asText(p.text) || 'Contenu non disponible.',
+        publishedAt: asText(p.at) || asText(p.date) || null,
+        observedAt: asText(p.collectedAt) || asText(p.collected_at) || null,
+        sourceUrl: asText(p.url),
+        verification: 'Mention explicite dans une source publique',
+      });
+    }
+    for (const raw of ((account as unknown as Record<string, unknown>).profileChanges || []) as unknown[]) {
+      const p = asRecord(raw);
+      const id = asText(p.id) || String(result.length);
+      result.push({
+        key: 'profile:' + id,
+        kind: 'profile',
+        title: 'Observation de profil',
+        detail: asText(p.description) || asText(p.label) || asText(p.field) || 'Changement de profil observé.',
+        publishedAt: asText(p.at) || asText(p.date) || null,
+        observedAt: asText(p.observedAt) || asText(p.observed_at) || null,
+        sourceUrl: asText(p.url) || asText(p.sourceUrl),
+        verification: 'Observation enregistrée',
+      });
+    }
+    return result.sort((a, b) => {
+      const da = a.publishedAt || a.observedAt;
+      const db = b.publishedAt || b.observedAt;
+      if (!da && !db) return 0;
+      if (!da) return 1;
+      if (!db) return -1;
+      return +new Date(db) - +new Date(da);
+    });
+  }, [account]);
+  const visible = kind === 'all' ? events : events.filter((event) => event.kind === kind);
+  const iconFor = (event: TimelineEvent) => event.kind === 'message' ? <LuMessageSquare size={16} /> : event.kind === 'mention' ? <LuAtSign size={16} /> : <LuUserRound size={16} />;
+  return (
+    <Section title="Chronologie et éléments de preuve">
+      <p className="muted-text">Chaque événement est rattaché à une observation disponible. La date de publication et la date de collecte sont séparées lorsqu'elles sont connues.</p>
+      <div className="timeline-filters" role="group" aria-label="Filtrer la chronologie">
+        <button className={kind === 'all' ? 'btn primary' : 'btn secondary'} onClick={() => setKind('all')}><LuFilter size={14} /> Tout ({events.length})</button>
+        <button className={kind === 'message' ? 'btn primary' : 'btn secondary'} onClick={() => setKind('message')}>Messages</button>
+        <button className={kind === 'mention' ? 'btn primary' : 'btn secondary'} onClick={() => setKind('mention')}>Mentions</button>
+        <button className={kind === 'profile' ? 'btn primary' : 'btn secondary'} onClick={() => setKind('profile')}>Profil</button>
+      </div>
+      {!visible.length ? <EmptyState icon={LuClock3} title="Aucun événement vérifiable" text="La chronologie se remplit à partir des messages, mentions et observations réellement collectés. Aucune date ou activité n'est inventée." /> : (
+        <ol className="evidence-timeline">
+          {visible.map((event) => (
+            <li key={event.key} className="evidence-event">
+              <span className="mini-icon k-observation">{iconFor(event)}</span>
+              <div className="evidence-event-body">
+                <strong>{event.title}</strong>
+                <p>{event.detail}</p>
+                <small>Publication : {event.publishedAt ? formatDate(event.publishedAt, true) : 'date indisponible'}</small>
+                <small>Collecte / observation : {event.observedAt ? formatDate(event.observedAt, true) : 'date non enregistrée'}</small>
+                <small>{event.verification}</small>
+                {event.sourceUrl && <a href={event.sourceUrl} target="_blank" rel="noreferrer">Consulter la preuve <LuExternalLink size={13} /></a>}
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+      <p className="muted-text">Les évolutions ne sont comparées que lorsque plusieurs observations datées existent. Une chronologie incomplète ne permet pas de conclure à une absence d'activité.</p>
+    </Section>
+  );
+}
+'''
+p('src/investigation/tabs/TimelineTab.tsx').write_text(timeline_tab)
+
+# Add the timeline to the existing dossier navigation without changing other tabs.
+dossier = p('src/investigation/Dossier.tsx')
+dtext = dossier.read_text()
+if "import { TimelineTab }" not in dtext:
+    dtext = dtext.replace("import { RelationsTab } from './tabs/RelationsTab';", "import { RelationsTab } from './tabs/RelationsTab';\\nimport { TimelineTab } from './tabs/TimelineTab';", 1)
+if "id: 'timeline'" not in dtext:
+    dtext = dtext.replace("{ id: 'relations', n: '04', label: 'Relations publiques' },", "{ id: 'relations', n: '04', label: 'Relations publiques' },\\n  { id: 'timeline', n: '05', label: 'Chronologie et preuves' },", 1)
+if "tab === 'timeline'" not in dtext:
+    dtext = dtext.replace("{tab === 'relations' && <RelationsTab account={account} />}", "{tab === 'relations' && <RelationsTab account={account} />}\\n              {tab === 'timeline' && <TimelineTab account={account} />}", 1)
+dossier.write_text(dtext)
