@@ -81,8 +81,7 @@ replace("src/App.tsx",
 replace("src/App.tsx",
         "      {group && <GroupSheet group={group} onClose={() => setGroup(null)} onOpenDossier={open} />}\n",
         "")
-replace("src/App.tsx",
-# Keep old group state/imported sheet isolated for legacy code; no route exposes it.
+# Group UI is intentionally not rendered in the personal-account product.
 
 # Sidebar language.
 replace("src/shell/Shell.tsx", 'Dossiers suivis <b>{db.accounts.length}</b>', 'Comptes suivis <b>{db.accounts.length}</b>')
