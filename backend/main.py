@@ -964,3 +964,8 @@ async def telegram_public_mentions(
         }
     finally:
         await client.disconnect()
+
+
+# Per-user Bot API tokens are encrypted at rest and never returned.
+from telegram_bots import build_router as build_telegram_bot_router
+app.include_router(build_telegram_bot_router(current_user, fernet, DATA_DIR))
