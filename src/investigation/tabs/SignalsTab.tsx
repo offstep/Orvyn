@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LuSend, LuAtSign, LuActivity, LuRefreshCw } from 'react-icons/lu';
+import { LuSend, LuAtSign, LuActivity, LuRefreshCw, LuZap } from 'react-icons/lu';
 import { NoData, Section } from '../shared';
 import { UNAVAILABLE, formatDate, hourHistogram, postingFrequency } from '../../lib';
 import type { TgAccount } from '../../types';
@@ -8,7 +8,7 @@ import { supabase } from '../../lib/supabase';
 import { collectTelegramPublicChannel } from '../../services/telegram-public';
 
 export function SignalsTab({ account: a }: { account: TgAccount }) {
-  const { applyCollectedPosts } = useStore();
+  const { refresh } = useStore();
   const [collecting, setCollecting] = useState(false);
   const [collectionMessage, setCollectionMessage] = useState<string | null>(null);
   const [collectionError, setCollectionError] = useState<string | null>(null);
@@ -16,8 +16,8 @@ export function SignalsTab({ account: a }: { account: TgAccount }) {
     setCollecting(true); setCollectionMessage(null); setCollectionError(null);
     try {
       const result = await collectTelegramPublicChannel(supabase, a.id, a.username);
-      applyCollectedPosts(a.id, result.posts.map((p) => ({ id: p.id, at: p.publishedAt || result.collectedAt, excerpt: p.excerpt, url: p.url })), result.profile);
-      setCollectionMessage(result.counts.found + ' publication(s) visible(s), ' + result.counts.inserted + ' nouvelle(s) observation(s) sauvegardée(s).');
+      await refresh();
+      setCollectionMessage(result.counts.found + ' publication(s) récupérée(s), ' + result.counts.inserted + ' observation(s) enregistrée(s).');
     } catch (error) {
       setCollectionError(error instanceof Error ? error.message : 'La collecte a échoué.');
     } finally { setCollecting(false); }
@@ -32,7 +32,7 @@ export function SignalsTab({ account: a }: { account: TgAccount }) {
     <>
       {empty && <NoData account={a} what="Signaux et activité" />}
       <Section title="Collecte des sources publiques">
-        <p className="muted-text">Récupère uniquement les publications visibles dans l’aperçu web public Telegram. Aucun message privé ni statut caché n’est consulté.</p>
+        <p className="muted-text">ORVYN collecte les publications accessibles d’une source Telegram publique ajoutée à ce dossier. Les observations réelles sont conservées avec leurs métriques publiques lorsqu’elles sont fournies par Telegram.</p>
         <button className="btn secondary" type="button" onClick={collect} disabled={collecting}>
           <LuRefreshCw size={15} className={collecting ? 'spin' : ''} /> {collecting ? 'Collecte en cours…' : 'Actualiser les publications publiques'}
         </button>
@@ -41,9 +41,29 @@ export function SignalsTab({ account: a }: { account: TgAccount }) {
       </Section>
       <div className="tiles">
         <div className="tile"><span>Publications observées</span><strong>{a.posts.length}</strong></div>
+        <div className="tile"><span>Vues cumulées</span><strong>{a.posts.reduce((n, p) => n + (p.views || 0), 0).toLocaleString('fr-FR')}</strong></div>
+        <div className="tile"><span>Transferts</span><strong>{a.posts.reduce((n, p) => n + (p.forwards || 0), 0).toLocaleString('fr-FR')}</strong></div>
+        <div className="tile"><span>Signaux</span><strong>{a.posts.filter((p) => (p.views || 0) >= 1000 || (p.forwards || 0) >= 3).length}</strong></div>
         <div className="tile"><span>Fréquence</span><strong className={freq ? 'sm' : 'sm muted'}>{freq ?? UNAVAILABLE}</strong></div>
         <div className="tile"><span>Dernière publication</span><strong className={posts[0] ? 'sm' : 'sm muted'}>{posts[0] ? formatDate(posts[0].at, true) : UNAVAILABLE}</strong></div>
       </div>
+      <Section title="Signaux d’engagement">
+        {a.posts.filter((p) => (p.views || 0) >= 1000 || (p.forwards || 0) >= 3).length === 0 ? (
+          <p className="muted-text">Aucun signal au-dessus des seuils actuels (≥ 1 000 vues ou ≥ 3 transferts).</p>
+        ) : (
+          <ul className="rows">
+            {a.posts.filter((p) => (p.views || 0) >= 1000 || (p.forwards || 0) >= 3).slice(0, 12).map((p) => (
+              <li key={p.id}>
+                <span className="mini-icon k-important"><LuZap size={16} /></span>
+                <span className="rows-main">
+                  <strong>{(p.views || 0).toLocaleString('fr-FR')} vues · {(p.forwards || 0).toLocaleString('fr-FR')} transferts</strong>
+                  <small>{formatDate(p.at, true)} · signal public observé</small>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
 
       <Section title="Répartition horaire des publications observées">
         {a.posts.length === 0 ? (
@@ -73,7 +93,7 @@ export function SignalsTab({ account: a }: { account: TgAccount }) {
                 <span className="mini-icon k-publication"><LuSend size={16} /></span>
                 <span className="rows-main">
                   <strong>{p.excerpt}</strong>
-                  <small>Observée le {formatDate(p.at, true)}</small>
+                  <small>{formatDate(p.at, true)} · {(p.views || 0).toLocaleString('fr-FR')} vues · {(p.forwards || 0).toLocaleString('fr-FR')} transferts{p.hasMedia ? ' · média' : ''}</small>
                 </span>
               </li>
             ))}
