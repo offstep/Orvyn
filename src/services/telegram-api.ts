@@ -29,10 +29,16 @@ export const deliveryLabels: Record<string, string> = {
   unknown: 'un canal que l’interface ne peut pas identifier',
 };
 
+export class TelegramApiError extends Error {
+  constructor(public readonly status: number, message: string) { super(message); this.name = 'TelegramApiError'; }
+}
+
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session?.access_token) throw new Error('Votre session ORVYN a expiré. Reconnectez-vous.');
   let response: Response;
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 20000);
   try {
     response = await fetch(API_URL + path, {
       method,
@@ -41,11 +47,15 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: controller.signal,
     });
-  } catch {
-    throw new Error('Le serveur Telegram est momentanément injoignable.');
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw new Error('Le serveur Telegram met trop de temps à répondre. Réessaie dans un instant.');
+    throw new Error('Le serveur Telegram est momentanément injoignable. Vérifie ta connexion puis réessaie.');
+  } finally {
+    window.clearTimeout(timeout);
   }
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.detail || 'Une erreur est survenue.');
+  if (!response.ok) throw new TelegramApiError(response.status, payload.detail || 'Une erreur est survenue.');
   return payload as T;
 }
