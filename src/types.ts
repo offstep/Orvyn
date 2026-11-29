@@ -5,9 +5,11 @@ export type LogKind = 'observation' | 'profil' | 'publication' | 'important' | '
 
 export interface Post {
   id: string;
-  at: string; // ISO — date/heure observées
+  at: string; // ISO — date/heure de publication
   excerpt: string;
   url: string | null;
+  sourceUsername?: string | null;
+  sourceTitle?: string | null;
 }
 
 export interface Mention {
