@@ -1,0 +1,514 @@
+#!/usr/bin/env python3
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+
+def p(rel):
+    return ROOT / rel
+
+def replace(rel, old, new):
+    path = p(rel)
+    text = path.read_text()
+    if old not in text:
+        raise SystemExit(f"Patch target not found: {rel}: {old[:100]!r}")
+    path.write_text(text.replace(old, new, 1))
+
+# Navigation: groups/channels are no longer product surfaces.
+routes = """import { useCallback, useEffect, useState } from 'react';
+import type { IconType } from 'react-icons';
+import { LuLayoutDashboard, LuSearch, LuActivity, LuChartColumn, LuTrendingUp, LuHistory, LuUserRound, LuSettings, LuLifeBuoy, LuFolderOpen, LuMessageSquare } from 'react-icons/lu';
+
+export type RouteId = 'overview' | 'groups' | 'explore' | 'search' | 'collections' | 'favorites' | 'dossiers' | 'messages' | 'activity' | 'analyses' | 'trends' | 'history' | 'account' | 'settings' | 'help';
+
+export interface RouteDef { id: RouteId; path: string; label: string; Icon: IconType; section: string; soon?: boolean }
+
+export const ROUTES: RouteDef[] = [
+  { id: 'overview', path: '/', label: 'Vue d’ensemble', Icon: LuLayoutDashboard, section: 'Espace' },
+  { id: 'explore', path: '/explorer', label: 'Explorer un compte', Icon: LuSearch, section: 'Espace' },
+  { id: 'search', path: '/recherche', label: 'Recherche', Icon: LuSearch, section: 'Espace' },
+  { id: 'dossiers', path: '/comptes-suivis', label: 'Comptes suivis', Icon: LuFolderOpen, section: 'Suivi' },
+  { id: 'messages', path: '/messages', label: 'Messages', Icon: LuMessageSquare, section: 'Suivi' },
+  { id: 'activity', path: '/activite', label: 'Activité', Icon: LuActivity, section: 'Analyse' },
+  { id: 'analyses', path: '/analyses', label: 'Analyses', Icon: LuChartColumn, section: 'Analyse', soon: true },
+  { id: 'trends', path: '/tendances', label: 'Tendances', Icon: LuTrendingUp, section: 'Analyse', soon: true },
+  { id: 'history', path: '/historique', label: 'Historique', Icon: LuHistory, section: 'Analyse', soon: true },
+  { id: 'account', path: '/compte', label: 'Mon compte', Icon: LuUserRound, section: 'Compte' },
+  { id: 'settings', path: '/parametres', label: 'Paramètres', Icon: LuSettings, section: 'Compte' },
+  { id: 'help', path: '/aide', label: 'Aide et assistance', Icon: LuLifeBuoy, section: 'Compte' },
+];
+
+export const MOBILE_TABS: RouteId[] = ['overview', 'dossiers', 'messages', 'activity'];
+
+const byPath = (h: string): RouteId => {
+  const m = /^#(\\/[a-z-]*)$/.exec(h);
+  return ROUTES.find((r) => r.path === (m ? m[1] : '/'))?.id ?? 'overview';
+};
+
+export function useRoute() {
+  const [route, setRoute] = useState<RouteId>(() => byPath(window.location.hash));
+  useEffect(() => {
+    const on = () => setRoute(byPath(window.location.hash));
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  const go = useCallback((id: RouteId) => {
+    const def = ROUTES.find((r) => r.id === id)!;
+    if (window.location.hash !== '#' + def.path) window.location.hash = def.path;
+    else setRoute(id);
+    window.scrollTo({ top: 0 });
+  }, []);
+  return [route, go] as const;
+}
+"""
+p("src/shell/routes.ts").write_text(routes)
+
+# App: add global Messages screen and make the overview account-centric.
+replace("src/App.tsx",
+        "import { JournalScreen } from './screens/Journal';",
+        "import { JournalScreen } from './screens/Journal';\nimport { MessagesScreen } from './screens/Messages';")
+replace("src/App.tsx",
+        "{route === 'dossiers' && <AccountsScreen onAdd={() => setAdding(true)} onOpen={open} onDelete={setDeleting} />}",
+        "{route === 'dossiers' && <AccountsScreen onAdd={() => setAdding(true)} onOpen={open} onDelete={setDeleting} />}\n          {route === 'messages' && <MessagesScreen />}")
+replace("src/App.tsx",
+        "{route === 'overview' && <Overview go={go} openDossier={open} onConnect={connect} openGroup={setGroup} />}",
+        "{route === 'overview' && <Overview go={go} openDossier={open} onConnect={connect} />}")
+replace("src/App.tsx",
+        "import type { Group } from './services/telegram-api';\n",
+        "")
+replace("src/App.tsx",
+        "  const [group, setGroup] = useState<Group | null>(null);\n",
+        "  const [group, setGroup] = useState<unknown>(null);\n")
+# Keep old group state/imported sheet isolated for legacy code; no route exposes it.
+
+# Sidebar language.
+replace("src/shell/Shell.tsx", 'Dossiers suivis <b>{db.accounts.length}</b>', 'Comptes suivis <b>{db.accounts.length}</b>')
+replace("src/shell/Shell.tsx", 'aria-label="Ajouter un dossier" title="Ajouter un dossier"', 'aria-label="Suivre un compte" title="Suivre un compte"')
+replace("src/shell/Shell.tsx", 'Nouveau dossier</button>', 'Suivre un compte</button>')
+replace("src/shell/Shell.tsx", 'aria-label="Ouvrir les dossiers"', 'aria-label="Ouvrir les comptes suivis"')
+
+# Account tracking modal wording.
+replace("src/components/AccountModals.tsx", 'label="Ajouter un compte Telegram"', 'label="Suivre un compte Telegram"')
+replace("src/components/AccountModals.tsx", 'title="Ajouter un compte"', 'title="Suivre un compte"')
+replace("src/components/AccountModals.tsx", 'toast(`@${username} ajouté — dossier ${acc.caseNo}`)', 'toast(`@${username} est maintenant suivi`)')
+
+# Dossier gets a dedicated Messages tab.
+replace("src/investigation/Dossier.tsx",
+        "import { AnalysisTab } from './tabs/AnalysisTab';",
+        "import { AnalysisTab } from './tabs/AnalysisTab';\nimport { MessagesTab } from './tabs/MessagesTab';")
+replace("src/investigation/Dossier.tsx",
+        "  { id: 'signals', n: '02', label: 'Signaux et activité' },\n  { id: 'timeline', n: '03', label: 'Chronologie' },",
+        "  { id: 'signals', n: '02', label: 'Signaux et activité' },\n  { id: 'messages', n: '03', label: 'Messages' },\n  { id: 'timeline', n: '04', label: 'Chronologie' },")
+replace("src/investigation/Dossier.tsx",
+        "  { id: 'evidence', n: '04', label: 'Éléments de preuve' },\n  { id: 'analysis', n: '05', label: 'Analyse' },",
+        "  { id: 'evidence', n: '05', label: 'Éléments de preuve' },\n  { id: 'analysis', n: '06', label: 'Analyse' },")
+replace("src/investigation/Dossier.tsx",
+        "{tab === 'signals' && <SignalsTab account={account} />}\n              {tab === 'timeline' && <TimelineTab account={account} />}",
+        "{tab === 'signals' && <SignalsTab account={account} />}\n              {tab === 'messages' && <MessagesTab account={account} />}\n              {tab === 'timeline' && <TimelineTab account={account} />}")
+replace("src/investigation/Dossier.tsx", 'Dossier d\'investigation', 'Dossier du compte')
+
+# Public collection now targets confirmed authorship of personal accounts, not channel/group preview.
+telegram_public = """import { api } from './telegram-api';
+
+export interface TelegramPublicCollection {
+  ok: true;
+  source: "Telegram public indexed search";
+  collectedAt: string;
+  profile: { username: string; title: string | null; description: string | null };
+  posts: Array<{ id: string; url: string; excerpt: string; publishedAt: string | null }>;
+  counts: { found: number; inserted: number };
+  limitations: string[];
+}
+
+/** Collecte des messages publics où Telegram confirme le compte personnel comme auteur. */
+export async function collectTelegramPublicChannel(_client: unknown, _accountId: string, username: string): Promise<TelegramPublicCollection> {
+  const clean = username.trim().replace(/^@/, "");
+  const data = await api<{
+    target_username: string;
+    collected_at: string;
+    posts: Array<{ id: string; date: string; excerpt: string; url: string; source_username?: string | null; source_title?: string | null }>;
+    count: number;
+    pages_scanned?: number;
+  }>('/telegram/public-authored/' + encodeURIComponent(clean));
+
+  return {
+    ok: true,
+    source: "Telegram public indexed search",
+    collectedAt: data.collected_at,
+    profile: { username: clean, title: null, description: null },
+    posts: (data.posts || []).map((p) => ({
+      id: String(p.id),
+      url: p.url,
+      excerpt: p.excerpt,
+      publishedAt: p.date || null,
+    })),
+    counts: { found: data.count || 0, inserted: data.count || 0 },
+    limitations: [
+      "Recherche limitée aux publications publiques indexées par Telegram.",
+      "Une publication est retenue uniquement lorsque Telegram confirme le compte personnel comme auteur.",
+      "Les messages privés et les données cachées ne sont pas consultés.",
+    ],
+  };
+}
+"""
+p("src/services/telegram-public.ts").write_text(telegram_public)
+
+# Stop automatically loading the user's groups/channels while keeping legacy type compatibility.
+tg = """import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { api, type Group } from '../services/telegram-api';
+
+export type TgState = 'checking' | 'disconnected' | 'connected' | 'unreachable';
+
+interface TelegramCtx {
+  state: TgState;
+  groups: Group[];
+  groupsLoading: boolean;
+  error: string | null;
+  refresh: () => Promise<void>;
+  loadGroups: () => Promise<void>;
+  disconnect: () => Promise<void>;
+  lastSyncAt: string | null;
+}
+
+const Ctx = createContext<TelegramCtx | null>(null);
+
+export function TelegramProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<TgState>('checking');
+  const [groups] = useState<Group[]>([]);
+  const [groupsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const alive = useRef(true);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+
+  const loadGroups = useCallback(async () => {
+    // Intentionally disabled: ORVYN follows personal accounts, not groups/channels.
+    return;
+  }, []);
+
+  const refresh = useCallback(async () => {
+    setError(null);
+    try {
+      const r = await api<{ connected: boolean }>('/telegram/status');
+      if (!alive.current) return;
+      setState(r.connected ? 'connected' : 'disconnected');
+      setLastSyncAt(r.connected ? new Date().toISOString() : null);
+    } catch (e) {
+      if (!alive.current) return;
+      setState('unreachable');
+      setError(e instanceof Error ? e.message : 'Serveur indisponible.');
+    }
+  }, []);
+
+  const disconnect = useCallback(async () => {
+    await api('/telegram/disconnect', 'DELETE');
+    setLastSyncAt(null);
+    setState('disconnected');
+  }, []);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const value = useMemo(() => ({ state, groups, groupsLoading, error, refresh, loadGroups, disconnect, lastSyncAt }),
+    [state, groups, groupsLoading, error, refresh, loadGroups, disconnect, lastSyncAt]);
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useTelegram(): TelegramCtx {
+  const c = useContext(Ctx);
+  if (!c) throw new Error('useTelegram doit être utilisé dans <TelegramProvider>');
+  return c;
+}
+"""
+p("src/telegram/TelegramContext.tsx").write_text(tg)
+
+# Account-centric overview.
+overview = """import { useState, type FormEvent } from 'react';
+import { LuFolderOpen, LuEye, LuTriangleAlert, LuArrowRight, LuPlug, LuCircleCheck, LuRefreshCw, LuSearch, LuMessageSquare } from 'react-icons/lu';
+import { Avatar, EmptyState, Skeleton, Spinner, useToast } from '../components/ui';
+import { LogRow } from '../components/LogRow';
+import { PageHeader, useUserDisplay } from '../shell/Shell';
+import { useStore } from '../store/store';
+import { useTelegram } from '../telegram/TelegramContext';
+import { parseUsername, relativeTime, formatDate } from '../lib';
+import type { LogEntry } from '../types';
+import type { RouteId } from '../shell/routes';
+
+function Stat({ icon: Icon, label, value, hint, loading }: { icon: typeof LuEye; label: string; value: string | number; hint?: string; loading?: boolean }) {
+  return (
+    <div className="stat">
+      <span className="stat-ico"><Icon size={18} strokeWidth={1.7} /></span>
+      <span className="stat-lab">{label}</span>
+      {loading ? <Skeleton h={30} w={60} /> : <strong className="stat-val">{value}</strong>}
+      {hint && <small>{hint}</small>}
+    </div>
+  );
+}
+
+export function Overview({ go, openDossier, onConnect }: { go: (r: RouteId) => void; openDossier: (id: string) => void; onConnect: () => void }) {
+  const { ready, db, addAccount } = useStore();
+  const tg = useTelegram();
+  const toast = useToast();
+  const { name } = useUserDisplay();
+  const [value, setValue] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const start = (e: FormEvent) => {
+    e.preventDefault();
+    const username = parseUsername(value);
+    if (!username) return setError('@username ou lien t.me invalide.');
+    const existing = db.accounts.find((a) => a.username.toLowerCase() === username.toLowerCase());
+    if (existing) { setValue(''); return openDossier(existing.id); }
+    const acc = addAccount(username);
+    setValue('');
+    toast('@' + username + ' est maintenant suivi');
+    openDossier(acc.id);
+  };
+
+  const observations = db.accounts.reduce((n, a) => n + a.posts.length + a.mentions.length + a.profileChanges.length, 0);
+  const messages = db.accounts.reduce((n, a) => n + a.posts.length, 0);
+  const alerts = db.log.filter((l) => l.kind === 'important' || l.kind === 'profil');
+  const activity = db.log.slice(0, 5);
+  const openFor = (l: LogEntry) => (l.accountId && db.accounts.some((a) => a.id === l.accountId) ? () => openDossier(l.accountId!) : undefined);
+  const recentMessages = db.accounts.flatMap((a) => a.posts.map((p) => ({ a, p }))).sort((x, y) => +new Date(y.p.at) - +new Date(x.p.at)).slice(0, 5);
+  const followed = db.accounts.slice(0, 6);
+
+  const hour = new Date().getHours();
+  const hello = hour < 5 || hour >= 18 ? 'Bonsoir' : 'Bonjour';
+
+  return (
+    <>
+      <PageHeader eyebrow="Vue d’ensemble" title={hello + ', ' + name.split(' ')[0]} subtitle="Votre espace de travail pour suivre des comptes Telegram personnels et leurs informations publiques." />
+
+      <section className={'tg-status ' + tg.state}>
+        <span className="tg-status-ico">{tg.state === 'connected' ? <LuCircleCheck size={22} /> : tg.state === 'checking' ? <Spinner size={20} /> : <LuPlug size={22} />}</span>
+        <div className="tg-status-text">
+          {tg.state === 'connected' && (<><strong>Compte Telegram connecté</strong><span>Prêt pour les recherches et collectes publiques{tg.lastSyncAt ? ' · vérifié ' + relativeTime(tg.lastSyncAt) : ''}</span></>)}
+          {tg.state === 'checking' && (<><strong>Vérification de la connexion…</strong><span>Contact du serveur Telegram.</span></>)}
+          {tg.state === 'disconnected' && (<><strong>Aucun compte Telegram connecté</strong><span>Connectez votre compte pour lancer les collectes publiques.</span></>)}
+          {tg.state === 'unreachable' && (<><strong>Serveur Telegram injoignable</strong><span>{tg.error ?? 'Réessayez dans un instant.'}</span></>)}
+        </div>
+        {tg.state === 'disconnected' && <button className="btn primary" onClick={onConnect}>Connecter Telegram</button>}
+        {tg.state === 'unreachable' && <button className="btn ghost" onClick={() => void tg.refresh()}><LuRefreshCw size={16} /> Réessayer</button>}
+      </section>
+
+      <div className="stats">
+        <Stat icon={LuFolderOpen} label="Comptes suivis" value={db.accounts.length} loading={!ready} hint="Dossiers personnels" />
+        <Stat icon={LuMessageSquare} label="Messages publics" value={messages} loading={!ready} hint="Auteur confirmé" />
+        <Stat icon={LuEye} label="Observations" value={observations} loading={!ready} hint="Publications, mentions, changements" />
+        <Stat icon={LuTriangleAlert} label="Alertes" value={alerts.length} loading={!ready} />
+      </div>
+
+      <div className="grid-main">
+        <div className="col">
+          <section className="panel accent">
+            <div className="panel-head"><h2>Suivre un compte personnel</h2></div>
+            <form className="pad inv-form" onSubmit={start}>
+              <label className="input-wrap"><LuSearch size={18} /><input value={value} onChange={(e) => { setValue(e.target.value); setError(null); }} placeholder="@username ou t.me/…" autoCapitalize="none" spellCheck={false} aria-label="Compte Telegram personnel" /></label>
+              <button className="btn primary" disabled={!value.trim()}>Commencer le suivi <LuArrowRight size={16} /></button>
+              <p className={error ? 'form-error' : 'muted-text'}>{error ?? 'Compte personnel public uniquement — aucune donnée privée consultée.'}</p>
+            </form>
+          </section>
+
+          <section className="panel">
+            <div className="panel-head"><h2>Activité récente</h2><button className="link-btn" onClick={() => go('activity')}>Tout voir <LuArrowRight size={14} /></button></div>
+            {!ready ? <div className="pad"><Skeleton h={18} /><Skeleton h={18} w="75%" style={{ marginTop: 12 }} /></div> : activity.length ? activity.map((l) => <LogRow key={l.id} entry={l} onOpen={openFor(l)} />) : <EmptyState icon={LuEye} title="Aucune activité" text="Les observations de vos comptes suivis apparaîtront ici." />}
+          </section>
+
+          <section className="panel">
+            <div className="panel-head"><h2>Derniers messages</h2><button className="link-btn" onClick={() => go('messages')}>Voir les messages <LuArrowRight size={14} /></button></div>
+            {recentMessages.length ? <ul className="disc">{recentMessages.map(({ a, p }) => (
+              <li key={a.id + p.id}><button onClick={() => openDossier(a.id)}><LuMessageSquare size={16} /><span><strong>@{a.username}</strong><em>{p.excerpt}</em></span><small>{formatDate(p.at)}</small></button></li>
+            ))}</ul> : <EmptyState icon={LuMessageSquare} title="Aucun message collecté" text="Ouvrez un compte suivi puis lancez la collecte des messages publics." />}
+          </section>
+        </div>
+
+        <aside className="col">
+          <section className="panel">
+            <div className="panel-head"><h2>Comptes suivis</h2><button className="link-btn" onClick={() => go('dossiers')}>Tous <LuArrowRight size={14} /></button></div>
+            {followed.length ? <ul className="quick">{followed.map((a) => <li key={a.id}><button onClick={() => openDossier(a.id)}><Avatar account={a} size={36} /><span><strong>{a.displayName || '@' + a.username}</strong><small>@{a.username}</small></span></button></li>)}</ul> : <EmptyState icon={LuFolderOpen} title="Aucun compte suivi" text="Ajoutez un @username pour créer votre premier dossier." />}
+          </section>
+        </aside>
+      </div>
+    </>
+  );
+}
+"""
+p("src/pages/Overview.tsx").write_text(overview)
+
+# Account-centric Explore page.
+explore = """import { useState, type FormEvent } from 'react';
+import { LuSearch, LuArrowRight, LuFolderOpen, LuMessageSquare } from 'react-icons/lu';
+import { PageHeader } from '../shell/Shell';
+import { useStore } from '../store/store';
+import { useToast } from '../components/ui';
+import { parseUsername } from '../lib';
+import type { RouteId } from '../shell/routes';
+
+export function ExplorePage({ go, openDossier }: { go: (r: RouteId) => void; openDossier: (id: string) => void }) {
+  const { db, addAccount } = useStore();
+  const toast = useToast();
+  const [v, setV] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const u = parseUsername(v);
+    if (!u) return setErr('Saisissez un @username ou un lien t.me valide.');
+    const ex = db.accounts.find((a) => a.username.toLowerCase() === u.toLowerCase());
+    if (ex) return openDossier(ex.id);
+    const a = addAccount(u); toast('@' + u + ' est maintenant suivi'); openDossier(a.id);
+  };
+  return (
+    <>
+      <PageHeader eyebrow="Suivi" title="Explorer un compte personnel" subtitle="Recherchez un compte Telegram public et ouvrez son dossier de suivi." />
+      <section className="panel accent">
+        <div className="panel-head"><h2>Rechercher un compte Telegram</h2></div>
+        <form className="pad inv-form wide" onSubmit={submit}>
+          <label className="input-wrap"><LuSearch size={18} /><input value={v} onChange={(e) => { setV(e.target.value); setErr(null); }} placeholder="@username ou https://t.me/…" autoCapitalize="none" spellCheck={false} /></label>
+          <button className="btn primary" disabled={!v.trim()}>Ouvrir le dossier <LuArrowRight size={16} /></button>
+          <p className={err ? 'form-error' : 'muted-text'}>{err ?? 'Comptes personnels publics uniquement.'}</p>
+        </form>
+      </section>
+      <div className="cards3">
+        <button className="panel link-card" onClick={() => go('dossiers')}><LuFolderOpen size={22} /><h3>Comptes suivis</h3><p>Retrouvez tous les comptes personnels déjà ajoutés à ORVYN.</p><span>Ouvrir <LuArrowRight size={14} /></span></button>
+        <button className="panel link-card" onClick={() => go('messages')}><LuMessageSquare size={22} /><h3>Messages publics</h3><p>Consultez les publications publiques attribuées au compte suivi.</p><span>Ouvrir <LuArrowRight size={14} /></span></button>
+      </div>
+    </>
+  );
+}
+"""
+p("src/pages/Explore.tsx").write_text(explore)
+
+# Dedicated global Messages screen.
+messages = """import { useMemo, useState } from 'react';
+import { LuMessageSquare, LuSearch, LuExternalLink, LuFolderOpen } from 'react-icons/lu';
+import { PageHeader } from '../shell/Shell';
+import { EmptyState, Avatar } from '../components/ui';
+import { useStore } from '../store/store';
+import { formatDate } from '../lib';
+
+export function MessagesScreen() {
+  const { db } = useStore();
+  const [query, setQuery] = useState('');
+  const items = useMemo(() => db.accounts.flatMap((a) => a.posts.map((p) => ({ a, p })))
+    .filter(({ a, p }) => !query.trim() || (('@' + a.username + ' ' + (a.displayName || '') + ' ' + p.excerpt).toLowerCase().includes(query.trim().toLowerCase())))
+    .sort((x, y) => +new Date(y.p.at) - +new Date(x.p.at)), [db.accounts, query]);
+
+  return (
+    <>
+      <PageHeader eyebrow="Suivi" title="Messages" subtitle="Messages publics attribués à des comptes personnels suivis par ORVYN." />
+      <section className="panel">
+        <div className="panel-head"><h2>Messages publics</h2><span className="panel-sub">{items.length} résultat(s)</span></div>
+        <div className="pad">
+          <label className="input-wrap"><LuSearch size={18} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher dans les messages…" /></label>
+        </div>
+        {!items.length ? <EmptyState icon={LuMessageSquare} title="Aucun message" text="Ajoutez un compte personnel puis lancez la collecte des messages publics depuis son dossier." /> : (
+          <ul className="message-feed">
+            {items.map(({ a, p }) => (
+              <li key={a.id + ':' + p.id} className="message-card">
+                <div className="message-card-head">
+                  <Avatar account={a} size={38} />
+                  <div><strong>@{a.username}</strong><small>Auteur confirmé · {formatDate(p.at, true)}</small></div>
+                </div>
+                <p>{p.excerpt}</p>
+                {p.url && <a href={p.url} target="_blank" rel="noreferrer" className="message-source">Ouvrir la source <LuExternalLink size={14} /></a>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}
+"""
+p("src/screens/Messages.tsx").write_text(messages)
+
+# Messages inside each personal dossier: authored messages + public mentions.
+messages_tab = """import { useState } from 'react';
+import { LuMessageSquare, LuAtSign, LuRefreshCw, LuExternalLink } from 'react-icons/lu';
+import { Section } from '../shared';
+import { EmptyState } from '../../components/ui';
+import { useStore } from '../../store/store';
+import { api } from '../../services/telegram-api';
+import { collectTelegramPublicChannel } from '../../services/telegram-public';
+import { supabase } from '../../lib/supabase';
+import { formatDate } from '../../lib';
+import type { TgAccount } from '../../types';
+
+type MentionResult = { id: string; date: string; excerpt: string; url: string; source_username?: string | null; source_title?: string | null };
+
+export function MessagesTab({ account: a }: { account: TgAccount }) {
+  const { applyCollectedPosts } = useStore();
+  const [busy, setBusy] = useState(false);
+  const [mentionBusy, setMentionBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [mentions, setMentions] = useState<MentionResult[]>([]);
+
+  const collectAuthored = async () => {
+    setBusy(true); setMessage(null); setError(null);
+    try {
+      const result = await collectTelegramPublicChannel(supabase, a.id, a.username);
+      applyCollectedPosts(a.id, result.posts.map((p) => ({ id: p.id, at: p.publishedAt || result.collectedAt, excerpt: p.excerpt, url: p.url })), result.profile);
+      setMessage(result.counts.found + ' message(s) public(s) trouvé(s).');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'La collecte des messages a échoué.');
+    } finally { setBusy(false); }
+  };
+
+  const collectMentions = async () => {
+    setMentionBusy(true); setError(null);
+    try {
+      const r = await api<{ posts: MentionResult[]; count: number }>('/telegram/public-mentions/' + encodeURIComponent(a.username));
+      setMentions(r.posts || []);
+      setMessage((r.count || 0) + ' mention(s) publique(s) trouvée(s).');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'La recherche des mentions a échoué.');
+    } finally { setMentionBusy(false); }
+  };
+
+  return (
+    <>
+      <Section title="Messages du compte">
+        <p className="muted-text">Publications publiques pour lesquelles Telegram confirme que <strong>@{a.username}</strong> est l’auteur. La recherche est limitée aux messages publics indexés.</p>
+        <button className="btn secondary" onClick={collectAuthored} disabled={busy}><LuRefreshCw size={15} className={busy ? 'spin' : ''} /> {busy ? 'Recherche…' : 'Actualiser les messages publics'}</button>
+        {message && <p className="muted-text" role="status">{message}</p>}
+        {error && <p className="auth-error" role="alert">{error}</p>}
+        {!a.posts.length ? <EmptyState icon={LuMessageSquare} title="Aucun message collecté" text="Lancez la recherche des messages publics de ce compte." /> : (
+          <ul className="rows">
+            {[...a.posts].sort((x, y) => +new Date(y.at) - +new Date(x.at)).map((p) => (
+              <li key={p.id}>
+                <span className="mini-icon k-publication"><LuMessageSquare size={16} /></span>
+                <span className="rows-main"><strong>{p.excerpt}</strong><small>{formatDate(p.at, true)} · auteur confirmé</small></span>
+                {p.url && <a href={p.url} target="_blank" rel="noreferrer" aria-label="Ouvrir la source"><LuExternalLink size={15} /></a>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      <Section title="Mentions publiques">
+        <p className="muted-text">Publications publiques contenant explicitement <strong>@{a.username}</strong>. Elles ne sont pas présentées comme des messages écrits par le compte.</p>
+        <button className="btn secondary" onClick={collectMentions} disabled={mentionBusy}><LuAtSign size={15} /> {mentionBusy ? 'Recherche…' : 'Rechercher les mentions publiques'}</button>
+        {!mentions.length ? <EmptyState icon={LuAtSign} title="Aucune mention chargée" text="Lancez la recherche pour interroger les messages publics indexés." /> : (
+          <ul className="rows">
+            {mentions.map((m) => (
+              <li key={m.id}>
+                <span className="mini-icon k-observation"><LuAtSign size={16} /></span>
+                <span className="rows-main"><strong>{m.excerpt}</strong><small>{m.source_title || (m.source_username ? '@' + m.source_username : 'Source publique')} · {formatDate(m.date, true)}</small></span>
+                {m.url && <a href={m.url} target="_blank" rel="noreferrer" aria-label="Ouvrir la source"><LuExternalLink size={15} /></a>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+    </>
+  );
+}
+"""
+p("src/investigation/tabs/MessagesTab.tsx").write_text(messages_tab)
+
+print("ORVYN personal-account/message patch applied")
