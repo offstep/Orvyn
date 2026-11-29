@@ -439,19 +439,29 @@ async def telegram_disconnect(user_id: str = Depends(current_user)):
 
 
 @app.get("/telegram/public-mentions/{username}")
-async def telegram_public_mentions(username: str, user_id: str = Depends(current_user)):
+async def telegram_public_mentions(
+    username: str,
+    offset_rate: int = 0,
+    user_id: str = Depends(current_user),
+):
     """Search paginated public Telegram posts that explicitly mention a target username."""
     clean = username.strip().lstrip("@")
     if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", clean):
         raise HTTPException(status_code=422, detail="Username Telegram invalide.")
+    if offset_rate < 0:
+        raise HTTPException(status_code=422, detail="Curseur de pagination invalide.")
+
     client = await authorized_client(user_id)
     try:
         posts_by_id: dict[str, dict[str, Any]] = {}
-        offset_rate = 0
+        cursor = offset_rate
+        next_offset_rate: int | None = None
         pages_scanned = 0
         max_pages = 10
-        has_more = False
-        mention_pattern = re.compile(r"(?<![A-Za-z0-9_])@" + re.escape(clean) + r"(?![A-Za-z0-9_])", re.IGNORECASE)
+        mention_pattern = re.compile(
+            r"(?<![A-Za-z0-9_])@" + re.escape(clean) + r"(?![A-Za-z0-9_])",
+            re.IGNORECASE,
+        )
 
         while pages_scanned < max_pages:
             try:
@@ -460,7 +470,7 @@ async def telegram_public_mentions(username: str, user_id: str = Depends(current
                     filter=types.InputMessagesFilterEmpty(),
                     min_date=None,
                     max_date=None,
-                    offset_rate=offset_rate,
+                    offset_rate=cursor,
                     offset_peer=types.InputPeerEmpty(),
                     offset_id=0,
                     limit=100,
@@ -472,8 +482,9 @@ async def telegram_public_mentions(username: str, user_id: str = Depends(current
                 raise HTTPException(status_code=502, detail="La recherche des publications publiques Telegram a échoué.") from None
 
             pages_scanned += 1
+            messages = getattr(result, "messages", []) or []
             chats = {getattr(chat, "id", None): chat for chat in getattr(result, "chats", [])}
-            for message in getattr(result, "messages", []):
+            for message in messages:
                 body = getattr(message, "message", None) or ""
                 if not body or not mention_pattern.search(body):
                     continue
@@ -491,18 +502,25 @@ async def telegram_public_mentions(username: str, user_id: str = Depends(current
                     "at": published.isoformat() if published else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                     "excerpt": body[:4000],
                     "url": f"https://t.me/{source_username}/{message_id}",
-                    "source": source_username,
+                    "source_username": source_username,
                     "source_title": getattr(chat, "title", None),
                 }
 
             next_rate = getattr(result, "next_rate", None)
-            if not next_rate or next_rate == offset_rate or not getattr(result, "messages", None):
-                has_more = False
+            if next_rate is None or not messages:
                 break
-            offset_rate = next_rate
-            has_more = pages_scanned == max_pages
+            try:
+                next_rate = int(next_rate)
+            except (TypeError, ValueError):
+                break
+            if next_rate == cursor:
+                break
+            next_offset_rate = next_rate
+            cursor = next_rate
 
-        posts = sorted(posts_by_id.values(), key=lambda post: post["at"], reverse=True)
+        # The first Telegram search page is newest-first; ORVYN deliberately presents
+        # the oldest item in each collected batch first for historical investigation.
+        posts = sorted(posts_by_id.values(), key=lambda post: post["at"])
         return {
             "target_username": clean,
             "collected_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -510,7 +528,8 @@ async def telegram_public_mentions(username: str, user_id: str = Depends(current
             "posts": posts,
             "count": len(posts),
             "pages_scanned": pages_scanned,
-            "has_more": has_more,
+            "has_more": next_offset_rate is not None,
+            "next_offset_rate": next_offset_rate,
         }
     finally:
         await client.disconnect()
