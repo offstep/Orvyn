@@ -526,7 +526,7 @@ p("src/investigation/tabs/MessagesTab.tsx").write_text(messages_tab)
 
 
 # Phase 5: transparent usage and billing status; no payment provider is configured.
-const usageScreen = `import { LuCreditCard, LuShieldCheck, LuHeartHandshake, LuDatabase } from 'react-icons/lu';
+usage_screen = r'''import { LuCreditCard, LuShieldCheck, LuHeartHandshake, LuDatabase } from 'react-icons/lu';
 import { PageHeader } from '../shell/Shell';
 import { useStore } from '../store/store';
 
@@ -576,8 +576,7 @@ export function UsageScreen() {
     </>
   );
 }
-`;
-p('src/screens/Usage.tsx').write_text(usageScreen);
+'''\np('src/screens/Usage.tsx').write_text(usage_screen);
 \nprint("ORVYN personal-account/message patch applied")
 
 relations_tab = r'''import { LuNetwork, LuExternalLink, LuMessageSquare } from 'react-icons/lu';
