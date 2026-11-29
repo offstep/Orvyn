@@ -146,3 +146,38 @@ def test_public_message_author_attribution_never_guesses_unknown_sender():
     assert api.public_message_author_attribution(SimpleNamespace(from_id=other), 123) == "other"
     assert api.public_message_author_attribution(SimpleNamespace(from_id=channel), 123) == "other"
     assert api.public_message_author_attribution(SimpleNamespace(from_id=unknown), 123) == "unknown"
+
+
+def test_external_index_normalizer_rejects_non_http_urls():
+    assert api._external_index_item("test", {"url": "javascript:alert(1)"}) is None
+    assert api._external_index_item("test", {"url": "https://example.org/page"})["identity_match"] == "unverified"
+
+
+def test_public_index_aggregates_providers_without_claiming_identity(monkeypatch):
+    import asyncio
+
+    async def brave(username):
+        return {"provider": "Brave Search", "status": "ok", "results": [
+            api._external_index_item("Brave Search", {"title": "Telegram page", "url": "https://t.me/example/1"})
+        ]}
+
+    async def gdelt(username):
+        return {"provider": "GDELT News", "status": "ok", "results": [
+            api._external_index_item("GDELT News", {"title": "News mention", "url": "https://news.example/story"})
+        ]}
+
+    async def wikimedia(username):
+        return {"provider": "Wikimedia", "status": "ok", "results": [
+            api._external_index_item("Wikimedia", {"title": "Duplicate URL", "url": "https://news.example/story"})
+        ]}
+
+    monkeypatch.setattr(api, "_brave_public_index", brave)
+    monkeypatch.setattr(api, "_gdelt_public_index", gdelt)
+    monkeypatch.setattr(api, "_wikimedia_public_index", wikimedia)
+
+    result = asyncio.run(api.telegram_public_index("example", "user-id"))
+
+    assert result["count"] == 2
+    assert len(result["providers"]) == 3
+    assert all(item["identity_match"] == "unverified" for item in result["results"])
+    assert "ne prouvent pas" in result["interpretation"]
