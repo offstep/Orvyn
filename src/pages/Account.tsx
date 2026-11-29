@@ -5,7 +5,6 @@ import { PageHeader, useUserDisplay } from '../shell/Shell';
 import { useSession } from '../auth/session';
 import { useTelegram } from '../telegram/TelegramContext';
 import { useStore } from '../store/store';
-import { useLibrary } from '../store/library';
 import { supabase } from '../lib/supabase';
 import { formatDate, relativeTime } from '../lib';
 import type { RouteId } from '../shell/routes';
@@ -26,7 +25,6 @@ export function AccountPage({ go, onConnect }: { go: (r: RouteId) => void; onCon
   const u = useUserDisplay();
   const tg = useTelegram();
   const { db, clearAll } = useStore();
-  const lib = useLibrary();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<null | 'tg' | 'all' | 'wipe'>(null);
