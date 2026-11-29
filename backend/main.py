@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import jwt
+import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
