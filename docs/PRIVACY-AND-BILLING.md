@@ -42,3 +42,12 @@ L'audit Supabase signale encore que la protection des mots de passe compromis es
 La CI exécute maintenant des tests ciblés sur les protections du backend : validation UUID des chemins de session, chiffrement et permissions des fichiers de session, absence de fuite du contenu de session, expiration des défis de connexion, filtrage des métadonnées OTP, en-têtes HTTP de sécurité et limitation des tentatives d'authentification. Ces tests ne remplacent pas un test d'intrusion ni une vérification multi-utilisateur en production.
 
 La protection Supabase contre les mots de passe compromis reste un réglage du tableau de bord Auth. Elle est disponible sur les offres Pro et supérieures. Ne pas la déclarer activée tant que le tableau de bord ne confirme pas le réglage.
+
+
+## Phase 8 — collecte publique approfondie
+
+La route authentifiée `GET /telegram/public-research/{username}` rassemble dans un même résultat le profil public observé, les publications que la recherche Telegram attribue explicitement au compte cible et les publications publiques de tiers qui mentionnent explicitement son username. Les deux familles de messages restent séparées ; un chevauchement est signalé par URL sans fusionner les attributions.
+
+Chaque collecte renvoie l'heure d'observation, les termes de recherche, le nombre de pages parcourues, les compteurs par famille et le curseur de pagination disponible. Les plafonds de recherche sont signalés comme une couverture plafonnée ; même lorsqu'un plafond n'est pas atteint, ORVYN ne prétend pas avoir récupéré un historique complet. Les résultats restent limités à ce que la recherche publique Telegram retourne au compte connecté.
+
+Cette amélioration ne contourne aucune restriction Telegram et ne collecte ni conversations privées, ni numéros de téléphone, ni adresses IP, ni contacts ou statuts cachés. Les mentions de tiers ne sont jamais présentées comme des messages écrits par le compte cible.
