@@ -20,7 +20,6 @@ import { JournalScreen } from './screens/Journal';
 import { Dossier } from './investigation/Dossier';
 import { useStore } from './store/store';
 import { useTelegram } from './telegram/TelegramContext';
-import { LibraryProvider } from './store/library';
 import { PrefsProvider } from './store/prefsContext';
 import { INTENT_KEY } from './components/AuthGate';
 import type { TgAccount } from './types';
@@ -29,9 +28,7 @@ export default function App() {
   return (
     <PrefsProvider>
       <ToastProvider>
-        <LibraryProvider>
-          <Root />
-        </LibraryProvider>
+        <Root />
       </ToastProvider>
     </PrefsProvider>
   );
