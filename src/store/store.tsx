@@ -179,6 +179,7 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
     const old = dbRef.current.accounts.find((account) => account.id === id);
     if (!old) return;
     const now = profile.observed_at || new Date().toISOString();
+    const firstObservation = !old.profileSnapshots?.length;
     const nextFlags = { verified: profile.verified, scam: profile.scam, fake: profile.fake, bot: profile.bot, deleted: profile.deleted };
     const values: Array<[string, string | null, string | null]> = [
       ['Nom d’utilisateur', old.username, profile.username],
@@ -191,7 +192,7 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
       ['Compte bot', old.profileFlags ? String(old.profileFlags.bot) : null, String(profile.bot)],
       ['Compte supprimé', old.profileFlags ? String(old.profileFlags.deleted) : null, String(profile.deleted)],
     ];
-    const changes = values.filter(([_, from, to]) => from !== to && (from !== null || to !== null))
+    const changes = firstObservation ? [] : values.filter(([_, from, to]) => from !== to && (from !== null || to !== null))
       .map(([field, from, to]) => ({ id: uid('change'), at: now, field, from, to }));
     const snapshot: ProfileSnapshot = {
       id: uid('snapshot'), observedAt: now, username: profile.username,
@@ -199,7 +200,6 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
       verified: profile.verified, scam: profile.scam, fake: profile.fake, bot: profile.bot,
       deleted: profile.deleted, profileUrl: profile.profile_url,
     };
-    const firstObservation = !old.profileSnapshots?.length;
     const title = changes.length ? 'Changements du profil public détectés' : 'Profil public observé';
     const detail = changes.length
       ? changes.map((change) => change.field + ' : ' + (change.from ?? 'indisponible') + ' → ' + (change.to ?? 'indisponible')).join(' · ')
