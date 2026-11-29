@@ -1,0 +1,31 @@
+# ORVYN — confidentialité, sécurité et facturation
+
+## Sources et périmètre
+
+ORVYN présente des informations issues de sources Telegram publiques accessibles au compte connecté. Les messages du compte sont séparés des mentions publiques. Une mention n'est jamais présentée comme une publication écrite par le compte mentionné. Les contenus privés, les données cachées et les relations privées ne font pas partie du périmètre.
+
+Chaque élément doit conserver sa source et sa date lorsqu'elles sont disponibles. Une donnée absente ou non vérifiable doit rester indiquée comme telle ; elle ne doit pas être reconstituée ou inventée.
+
+## Sessions Telegram
+
+Les sessions Telegram sont chiffrées côté serveur avec `SESSION_ENCRYPTION_KEY`, stockées dans un fichier associé à l'identifiant UUID Supabase de l'utilisateur, et supprimées lors de la déconnexion. Les codes et mots de passe de connexion ne doivent jamais être journalisés ou renvoyés au navigateur. Les fichiers de session doivent rester hors du dépôt Git et sur un stockage persistant protégé.
+
+## Limitation des requêtes
+
+Les routes d'authentification et de recherche publique disposent de limites de requêtes en mémoire. Les clés de limitation sont des empreintes HMAC, et non des adresses IP ou des jetons bruts. Cette protection est locale à une instance : une architecture multi-instance devra utiliser un compteur partagé (par exemple Redis) avant mise à l'échelle.
+
+## Isolation des données
+
+Les dossiers et données utilisateur doivent être filtrés par l'identifiant authentifié côté serveur et protégés par les politiques RLS Supabase. Toute nouvelle table doit inclure un propriétaire explicite, des politiques SELECT/INSERT/UPDATE/DELETE cohérentes, et des tests d'accès croisé entre deux utilisateurs.
+
+## Facturation
+
+La facturation n'est pas activée. Aucun prix, prélèvement ou crédit payant n'est appliqué. La facturation à l'usage ne pourra être activée qu'après choix et configuration d'un prestataire, définition publique des unités et prix, et vérification des webhooks côté serveur.
+
+## Contribution humanitaire
+
+Aucun pourcentage de revenus ni don n'est annoncé comme effectif. Toute contribution future devra être documentée, calculable et vérifiable avant qu'ORVYN ne la présente comme active.
+
+## Déploiement
+
+Les secrets doivent être configurés dans les variables d'environnement du service, jamais dans le frontend, le dépôt ou les logs. Les contrôles de sécurité doivent être revus avant une ouverture publique ou une montée en charge.
