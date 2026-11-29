@@ -29,3 +29,9 @@ Aucun pourcentage de revenus ni don n'est annoncé comme effectif. Toute contrib
 ## Déploiement
 
 Les secrets doivent être configurés dans les variables d'environnement du service, jamais dans le frontend, le dépôt ou les logs. Les contrôles de sécurité doivent être revus avant une ouverture publique ou une montée en charge.
+
+## Phase 6 — audit des privilèges SQL
+
+Les tables `tracked_accounts`, `observations` et `activity_logs` ont RLS activé. Les politiques `SELECT`, `INSERT`, `UPDATE` et `DELETE` limitent les opérations à `auth.uid() = user_id`; les observations et journaux sont également liés au compte et à son propriétaire par des clés étrangères composites. Les privilèges `TRUNCATE`, `REFERENCES` et `TRIGGER` inutiles ont été retirés des rôles `anon` et `authenticated`, car `TRUNCATE` ne suit pas les politiques RLS. Les tests SQL après migration confirment que ni `anon` ni `authenticated` ne peuvent exécuter `TRUNCATE` sur ces trois tables.
+
+L'audit Supabase signale encore que la protection des mots de passe compromis est désactivée. Ce réglage relève de la configuration Auth du projet et doit être activé dans le tableau de bord Supabase avant de considérer l'audit sécurité comme entièrement vert.
