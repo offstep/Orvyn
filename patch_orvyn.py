@@ -83,10 +83,10 @@ replace("src/App.tsx",
         "")
 replace('src/App.tsx',
         "{route === 'collections' && <CollectionsPage openGroup={setGroup} />}",
-        "{route === 'collections' && <ComingSoon eyebrow='Bibliothèque' title='Collections' subtitle='Les collections de groupes ne font plus partie du suivi ORVYN.' items={[]} />}")
+        "{route === 'collections' && <div />}")
 replace('src/App.tsx',
         "{route === 'favorites' && <FavoritesPage openGroup={setGroup} onConnect={connect} />}",
-        "{route === 'favorites' && <ComingSoon eyebrow='Bibliothèque' title='Favoris' subtitle='Les favoris de groupes ne font plus partie du suivi ORVYN.' items={[]} />}")
+        "{route === 'favorites' && <div />}")
 
 replace("src/App.tsx",
         "      {group && <GroupSheet group={group} onClose={() => setGroup(null)} onOpenDossier={open} />}\n",
