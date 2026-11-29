@@ -465,7 +465,7 @@ export function MessagesTab({ account: a }: { account: TgAccount }) {
     setBusy(true); setMessage(null); setError(null);
     try {
       const result = await collectTelegramPublicChannel(supabase, a.id, a.username);
-      applyCollectedPosts(a.id, result.posts.map((p) => ({ id: p.id, at: p.publishedAt || result.collectedAt, excerpt: p.excerpt, url: p.url, sourceUsername: p.sourceUsername, sourceTitle: p.sourceTitle })));
+      applyCollectedPosts(a.id, result.posts.map((p) => ({ id: p.id, at: p.publishedAt || result.collectedAt, excerpt: p.excerpt, url: p.url })), result.profile);
       setMessage(result.counts.found + ' message(s) public(s) trouvé(s).');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'La collecte des messages a échoué.');
@@ -535,7 +535,7 @@ import type { TgAccount } from '../../types';
 export function RelationsTab({ account: a }: { account: TgAccount }) {
   const posts = a.posts || [];
   const sources = new Map<string, { username: string; title: string | null; count: number; latest: string; url: string | null }>();
-  for (const p of posts) { const username = p.sourceUsername || 'source-inconnue'; const old = sources.get(username); sources.set(username, { username, title: p.sourceTitle || old?.title || null, count: (old?.count || 0) + 1, latest: !old || new Date(p.at) > new Date(old.latest) ? p.at : old.latest, url: p.url }); }
+  for (const p of posts) { const username = p.url?.match(/t\.me\/([^/]+)/)?.[1] || 'source-inconnue'; const old = sources.get(username); sources.set(username, { username, title: old?.title || null, count: (old?.count || 0) + 1, latest: !old || new Date(p.at) > new Date(old.latest) ? p.at : old.latest, url: p.url }); }
   const rows = [...sources.values()].sort((a,b) => b.count - a.count || +new Date(b.latest) - +new Date(a.latest));
   return <>
     <Section title="Relations publiques observées">
