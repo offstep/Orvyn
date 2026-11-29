@@ -467,7 +467,7 @@ export function MessagesTab({ account: a }: { account: TgAccount }) {
     try {
       const result = await api<{ posts: Array<{ id: string; at: string; excerpt: string; url: string; source_username?: string; source_title?: string }>; count: number }>('/telegram/public-authored/' + encodeURIComponent(a.username));
       const posts = result.posts || [];
-      applyCollectedPosts(a.id, posts.map((p) => ({ id: p.id, at: p.at, excerpt: p.excerpt, url: p.url })), { username: a.username, title: null, description: null });
+      applyCollectedPosts(a.id, posts.map((p) => ({ id: p.id, at: p.at, excerpt: p.excerpt, url: p.url })), { title: null, description: null });
       await savePublicObservations(supabase, a.username, posts.map((p) => ({ sourceName: 'Telegram', sourceUrl: p.url, sourceRecordId: 'telegram-authored:' + p.id, eventType: 'public_post', contentText: p.excerpt, publishedAt: p.at, metadata: { author_attribution: 'target', author_username: a.username, source_username: p.source_username || null, source_title: p.source_title || null, identity_match: 'telegram_entity_confirmed' } })));
       await refreshSavedObservations();
       setMessage(posts.length + ' message(s) public(s) trouvé(s) et enregistré(s).');
