@@ -30,10 +30,12 @@ from telethon.sessions import StringSession
 from telethon.tl.types import User
 from telethon.tl.functions.users import GetFullUserRequest
 import qrcode
+from urllib.parse import urlparse
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 API_ID = int(os.environ.get("TELEGRAM_API_ID", "0"))
 API_HASH = os.environ.get("TELEGRAM_API_HASH", "")
+BRAVE_SEARCH_API_KEY = os.environ.get("BRAVE_SEARCH_API_KEY", "").strip()
 ENCRYPTION_KEY = os.environ["SESSION_ENCRYPTION_KEY"].encode()
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data/sessions"))
 logger = logging.getLogger("orvyn.telegram")
@@ -63,6 +65,7 @@ _rate_limits = {
     "/telegram/public-mentions/": (30, 60),
     "/telegram/public-accounts/": (30, 60),
     "/telegram/public-research/": (10, 60),
+    "/telegram/public-index/": (8, 60),
 }
 
 def _rate_bucket_key(request: Request, route_key: str) -> str:
@@ -459,6 +462,145 @@ async def telegram_me(user_id: str = Depends(current_user)):
         }
     finally:
         await client.disconnect()
+
+
+
+def _external_index_item(provider: str, item: dict[str, Any]) -> dict[str, Any] | None:
+    url = str(item.get("url") or "").strip()
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return None
+    return {
+        "provider": provider,
+        "title": str(item.get("title") or "Source publique")[:500],
+        "url": url[:2048],
+        "snippet": str(item.get("snippet") or "")[:2000],
+        "published_at": item.get("published_at"),
+        "domain": parsed.netloc.lower(),
+        "match_basis": "exact_username_query",
+        "identity_match": "unverified",
+    }
+
+
+async def _brave_public_index(username: str) -> dict[str, Any]:
+    if not BRAVE_SEARCH_API_KEY:
+        return {"provider": "Brave Search", "status": "not_configured", "results": []}
+    query = f'site:t.me "{username}" OR site:telegram.me "{username}"'
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            response = await client.get(
+                "https://api.search.brave.com/res/v1/web/search",
+                params={"q": query, "count": 10, "safesearch": "moderate"},
+                headers={"X-Subscription-Token": BRAVE_SEARCH_API_KEY, "Accept": "application/json"},
+            )
+        if response.status_code == 429:
+            return {"provider": "Brave Search", "status": "rate_limited", "results": []}
+        response.raise_for_status()
+        payload = response.json()
+        items = []
+        for item in payload.get("web", {}).get("results", []):
+            normalized = _external_index_item("Brave Search", {
+                "title": item.get("title"), "url": item.get("url"),
+                "snippet": item.get("description"), "published_at": item.get("page_age"),
+            })
+            if normalized:
+                items.append(normalized)
+        return {"provider": "Brave Search", "status": "ok", "results": items}
+    except Exception as exc:
+        logger.warning("Brave public index failed (%s)", type(exc).__name__)
+        return {"provider": "Brave Search", "status": "unavailable", "results": []}
+
+
+async def _gdelt_public_index(username: str) -> dict[str, Any]:
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            response = await client.get(
+                "https://api.gdeltproject.org/api/v2/doc/doc",
+                params={
+                    "query": f'"{username}"',
+                    "mode": "ArtList", "format": "json", "maxrecords": 10,
+                    "timespan": "3m", "sort": "DateDesc",
+                },
+                headers={"User-Agent": "ORVYN-public-index/1.0"},
+            )
+        if response.status_code == 429:
+            return {"provider": "GDELT News", "status": "rate_limited", "results": []}
+        response.raise_for_status()
+        payload = response.json()
+        items = []
+        for item in payload.get("articles", []):
+            normalized = _external_index_item("GDELT News", {
+                "title": item.get("title"), "url": item.get("url"),
+                "snippet": item.get("seendate") or item.get("domain"),
+                "published_at": item.get("seendate"),
+            })
+            if normalized:
+                items.append(normalized)
+        return {"provider": "GDELT News", "status": "ok", "results": items}
+    except Exception as exc:
+        logger.warning("GDELT public index failed (%s)", type(exc).__name__)
+        return {"provider": "GDELT News", "status": "unavailable", "results": []}
+
+
+async def _wikimedia_public_index(username: str) -> dict[str, Any]:
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            response = await client.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={
+                    "action": "query", "list": "search", "srsearch": f'"{username}"',
+                    "srnamespace": 0, "srlimit": 10, "format": "json",
+                },
+                headers={"User-Agent": "ORVYN-public-index/1.0 (public-source discovery)"},
+            )
+        if response.status_code == 429:
+            return {"provider": "Wikimedia", "status": "rate_limited", "results": []}
+        response.raise_for_status()
+        items = []
+        for item in response.json().get("query", {}).get("search", []):
+            title = item.get("title") or ""
+            normalized = _external_index_item("Wikimedia", {
+                "title": title,
+                "url": "https://en.wikipedia.org/wiki/" + title.replace(" ", "_"),
+                "snippet": re.sub(r"<[^>]+>", "", item.get("snippet") or ""),
+            })
+            if normalized:
+                items.append(normalized)
+        return {"provider": "Wikimedia", "status": "ok", "results": items}
+    except Exception as exc:
+        logger.warning("Wikimedia public index failed (%s)", type(exc).__name__)
+        return {"provider": "Wikimedia", "status": "unavailable", "results": []}
+
+
+@app.get("/telegram/public-index/{username}")
+async def telegram_public_index(username: str, user_id: str = Depends(current_user)):
+    """Search independent public indexes; external username matches are never identity proof."""
+    clean = username.strip().lstrip("@")
+    if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", clean):
+        raise HTTPException(status_code=422, detail="Username Telegram invalide.")
+
+    providers = await asyncio.gather(
+        _brave_public_index(clean),
+        _gdelt_public_index(clean),
+        _wikimedia_public_index(clean),
+    )
+    results = []
+    seen_urls = set()
+    for provider in providers:
+        for item in provider["results"]:
+            key = item["url"].rstrip("/").lower()
+            if key not in seen_urls:
+                seen_urls.add(key)
+                results.append(item)
+    results.sort(key=lambda item: (item["published_at"] or ""), reverse=True)
+    return {
+        "target_username": clean,
+        "collected_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "providers": [{"name": p["provider"], "status": p["status"], "count": len(p["results"])} for p in providers],
+        "count": len(results),
+        "results": results,
+        "interpretation": "Les résultats externes correspondent à une recherche textuelle du username. Ils ne prouvent pas que les pages ou personnes trouvées appartiennent au compte Telegram cible.",
+    }
 
 
 @app.get("/telegram/public-accounts/{username}")
