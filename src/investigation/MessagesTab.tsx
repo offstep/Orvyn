@@ -16,6 +16,17 @@ export function MessagesTab({ account }: { account: TgAccount }) {
   const [collectError, setCollectError] = useState<string | null>(null);
   const [collectInfo, setCollectInfo] = useState<string | null>(null);
   const [nextOffsetRate, setNextOffsetRate] = useState<number | null>(null);
+  const [indexResults, setIndexResults] = useState<any | null>(null);
+  const [indexing, setIndexing] = useState(false);
+  const searchExternalIndexes = async () => {
+    setIndexing(true); setCollectError(null); setIndexResults(null);
+    try {
+      const result = await api<any>('/telegram/public-index/' + encodeURIComponent(account.username));
+      setIndexResults(result);
+    } catch (error) {
+      setCollectError(error instanceof Error ? error.message : 'La recherche dans les index externes a échoué.');
+    } finally { setIndexing(false); }
+  };
   const collectDeepResearch = async () => {
     setCollecting(true); setCollectError(null); setCollectInfo(null); setNextOffsetRate(null);
     try {
@@ -63,10 +74,21 @@ export function MessagesTab({ account }: { account: TgAccount }) {
     <div className="messages-intro"><div className="messages-avatar">{(account.displayName || account.username).slice(0,1).toUpperCase()}</div><div><strong>@{account.username}</strong><small>{mode==='authored'?'Messages de groupes publics attribués à cet utilisateur par Telegram.':'Publications publiques mentionnant ce username ; l’auteur est vérifié séparément.'}</small></div></div>
     <div className="messages-actions">
       <button className="btn primary" onClick={() => void collectDeepResearch()} disabled={collecting}>{collecting ? "Collecte en cours…" : "Lancer la collecte approfondie"}</button>
+      <button className="btn secondary" onClick={() => void searchExternalIndexes()} disabled={indexing}>{indexing ? "Exploration des index…" : "Explorer les index externes"}</button>
       <button className="btn secondary" onClick={()=>void (mode==='authored'?collectAuthored():collectMentions(null))} disabled={collecting}>{collecting?'Recherche en cours…':mode==='authored'?'Rechercher ses messages publics':'Rechercher les mentions publiques'}</button>
       {mode==='mentions' && nextOffsetRate!==null && <button className="btn secondary" onClick={()=>void collectMentions(nextOffsetRate)} disabled={collecting}>Charger le lot suivant</button>}
     </div>
     {collectInfo && <p className="muted-text" role="status">{collectInfo}</p>}
+    {indexResults && <div className="external-index-results">
+      <div className="messages-disclaimer">Index externes : correspondances textuelles du username uniquement. Elles ne prouvent pas une identité commune avec le compte Telegram.</div>
+      <p className="muted-text" role="status">{indexResults.count} résultat(s) distinct(s) · {indexResults.providers.map((provider: any) => provider.name + ': ' + provider.count + ' (' + provider.status + ')').join(' · ')}</p>
+      {indexResults.results.map((item: any) => <article className="public-message" key={item.url}>
+        <div className="public-message-head"><div><strong>{item.title}</strong><small>{item.provider} · {item.domain}{item.published_at ? ' · ' + item.published_at : ''}</small></div><span className="public-tag">NON VÉRIFIÉ</span></div>
+        {item.snippet && <p className="public-message-text">{item.snippet}</p>}
+        <div className="public-message-foot"><span>Correspondance textuelle</span><a href={item.url} target="_blank" rel="noreferrer">Consulter la source <LuExternalLink size={13}/></a></div>
+      </article>)}
+      {indexResults.results.length === 0 && <p className="muted-text">Aucun résultat externe retourné par les fournisseurs disponibles.</p>}
+    </div>}
     {collectError && <p className="form-error" role="alert">{collectError}</p>}
     {mode==='authored' && <p className="messages-disclaimer">Recherche limitée aux messages publics indexés où Telegram confirme ce compte comme auteur. Elle ne garantit pas un historique exhaustif de tous les groupes.</p>}
     <label className="messages-search"><LuSearch size={17}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Rechercher dans les publications…"/></label>
