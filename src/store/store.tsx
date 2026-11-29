@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Database, Evidence, LogEntry, TgAccount, TimelineEvent } from '../types';
+import type { Database, Evidence, LogEntry, Post, TgAccount, TimelineEvent } from '../types';
 import type { OrvynRepository } from '../services/repository';
 import { caseNumber, uid } from '../lib';
 
@@ -12,7 +12,7 @@ interface Store {
   markViewed: (id: string) => void;
   addEvidence: (id: string, e: Omit<Evidence, 'id' | 'collectedAt'>) => void;
   addTimelineEvent: (id: string, e: Pick<TimelineEvent, 'title' | 'detail' | 'at'>) => void;
-  applyCollectedPosts: (id: string, posts: Array<{ id: string; at: string; excerpt: string; url: string | null }>, profile: { title: string | null; description: string | null }) => void;
+  applyCollectedPosts: (id: string, posts: Post[], profile: { title: string | null; description: string | null }) => void;
   applyProfileSnapshot: (id: string, profile: {id:string;username:string;display_name:string|null;bio:string|null;verified:boolean;scam:boolean;fake:boolean;bot:boolean;deleted:boolean;photo_available:boolean;observed_at:string;profile_url:string}) => void;
 }
 
@@ -140,17 +140,29 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
   );
 
   const applyCollectedPosts = useCallback(
-    (id: string, collected: Array<{ id: string; at: string; excerpt: string; url: string | null }>, profile: { title: string | null; description: string | null }) => {
-      const existing = new Set((dbRef.current.accounts.find((a) => a.id === id)?.posts ?? []).map((p) => p.id));
-      const fresh = collected.filter((p) => !existing.has(p.id));
-      if (!fresh.length && !profile.title && !profile.description) return;
+    (id: string, collected: Post[], profile: { title: string | null; description: string | null }) => {
+      const account = dbRef.current.accounts.find((a) => a.id === id);
+      if (!account) return;
+      const existingIds = new Set((account.posts ?? []).map((post) => post.id));
+      const fresh = collected.filter((post, index) =>
+        !existingIds.has(post.id) && collected.findIndex((candidate) => candidate.id === post.id) === index
+      );
       const now = new Date().toISOString();
+      const merged = new Map((account.posts ?? []).map((post) => [post.id, post]));
+      for (const post of collected) {
+        const previous = merged.get(post.id);
+        merged.set(post.id, { ...previous, ...post });
+      }
+      const orderedPosts = [...merged.values()].sort((a, b) =>
+        new Date(a.at).getTime() - new Date(b.at).getTime()
+      );
+      if (!fresh.length && !profile.title && !profile.description) return;
       patch(id, (a) => ({
         ...a,
         displayName: profile.title || a.displayName,
         bio: profile.description || a.bio,
-        posts: [...fresh, ...a.posts].slice(0, 200),
-        timeline: fresh.length ? [{ id: uid('t'), at: fresh[0].at, observedAt: now, title: 'Publications Telegram collectées', detail: fresh.length + ' nouvelle(s) publication(s) ajoutée(s) depuis l’aperçu public.', source: 'Telegram public preview' }, ...a.timeline] : a.timeline,
+        posts: orderedPosts,
+        timeline: fresh.length ? [{ id: uid('t'), at: fresh[0].at, observedAt: now, title: 'Publications Telegram collectées', detail: fresh.length + ' nouvelle(s) publication(s) publique(s) ajoutée(s) à l’historique.', source: 'Telegram public mentions' }, ...a.timeline] : a.timeline,
       }), fresh.length ? log(id, 'publication', 'Collecte publique Telegram', fresh.length + ' nouvelle(s) publication(s) enregistrée(s).', 'Collecteur ORVYN') : undefined);
     },
     [commit],
