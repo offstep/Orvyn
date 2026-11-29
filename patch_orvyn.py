@@ -139,7 +139,7 @@ export async function collectTelegramPublicChannel(_client: unknown, _accountId:
     posts: Array<{ id: string; date: string; excerpt: string; url: string; source_username?: string | null; source_title?: string | null }>;
     count: number;
     pages_scanned?: number;
-  }>('/telegram/public-authored-v2/' + encodeURIComponent(clean));
+  }>('/telegram/public-authored/' + encodeURIComponent(clean));
 
   return {
     ok: true,
