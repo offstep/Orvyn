@@ -542,6 +542,9 @@ async def telegram_public_research(username: str, user_id: str = Depends(current
                 "authored": len(authored),
                 "mentions": len(mentions),
                 "overlap": sum(1 for post in mentions if post.get("also_found_as_authored")),
+                "target_authored_mentions": sum(1 for post in mentions if post.get("author_attribution") == "target"),
+                "third_party_mentions": sum(1 for post in mentions if post.get("author_attribution") == "other"),
+                "unknown_authors": sum(1 for post in mentions if post.get("author_attribution") == "unknown"),
             },
             "coverage": {
                 "authored_search": "capped" if authored_cap else "observed",
@@ -695,6 +698,16 @@ async def telegram_public_authored(username: str, user_id: str = Depends(current
 
 
 @app.get("/telegram/public-mentions/{username}")
+def public_message_author_attribution(message: Any, target_id: int) -> str:
+    sender = getattr(message, "from_id", None)
+    sender_user_id = getattr(sender, "user_id", None)
+    if sender_user_id is not None:
+        return "target" if sender_user_id == target_id else "other"
+    if getattr(sender, "channel_id", None) is not None or getattr(sender, "chat_id", None) is not None:
+        return "other"
+    return "unknown"
+
+
 async def telegram_public_mentions(
     username: str,
     offset_rate: int = 0,
@@ -709,6 +722,13 @@ async def telegram_public_mentions(
 
     client = await authorized_client(user_id)
     try:
+        try:
+            target = await client.get_entity(clean)
+        except Exception:
+            raise HTTPException(status_code=404, detail="Compte Telegram public introuvable ou inaccessible.") from None
+        if not isinstance(target, User):
+            raise HTTPException(status_code=422, detail="La cible doit être un compte personnel.")
+
         posts_by_id: dict[str, dict[str, Any]] = {}
         cursor = offset_rate
         next_offset_rate: int | None = None
@@ -740,6 +760,7 @@ async def telegram_public_mentions(
             pages_scanned += 1
             messages = getattr(result, "messages", []) or []
             chats = {getattr(chat, "id", None): chat for chat in getattr(result, "chats", [])}
+            users = {getattr(user, "id", None): user for user in getattr(result, "users", [])}
             for message in messages:
                 body = getattr(message, "message", None) or ""
                 if not body or not mention_pattern.search(body):
@@ -753,6 +774,15 @@ async def telegram_public_mentions(
                 message_id = getattr(message, "id", None)
                 published = getattr(message, "date", None)
                 post_id = f"{source_username}:{message_id}"
+                author_attribution = public_message_author_attribution(message, target.id)
+                sender = getattr(message, "from_id", None)
+                sender_user = users.get(getattr(sender, "user_id", None))
+                sender_channel = chats.get(getattr(sender, "channel_id", None))
+                author_username = (
+                    getattr(sender_user, "username", None)
+                    or getattr(sender_channel, "username", None)
+                    if sender_user or sender_channel else None
+                )
                 posts_by_id[post_id] = {
                     "id": post_id,
                     "at": published.isoformat() if published else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -760,6 +790,8 @@ async def telegram_public_mentions(
                     "url": f"https://t.me/{source_username}/{message_id}",
                     "source_username": source_username,
                     "source_title": getattr(chat, "title", None),
+                    "author_attribution": author_attribution,
+                    "author_username": author_username,
                 }
 
             next_rate = getattr(result, "next_rate", None)
