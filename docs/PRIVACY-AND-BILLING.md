@@ -51,3 +51,6 @@ La route authentifiée `GET /telegram/public-research/{username}` rassemble dans
 Chaque collecte renvoie l'heure d'observation, les termes de recherche, le nombre de pages parcourues, les compteurs par famille et le curseur de pagination disponible. Les plafonds de recherche sont signalés comme une couverture plafonnée ; même lorsqu'un plafond n'est pas atteint, ORVYN ne prétend pas avoir récupéré un historique complet. Les résultats restent limités à ce que la recherche publique Telegram retourne au compte connecté.
 
 Cette amélioration ne contourne aucune restriction Telegram et ne collecte ni conversations privées, ni numéros de téléphone, ni adresses IP, ni contacts ou statuts cachés. Les mentions de tiers ne sont jamais présentées comme des messages écrits par le compte cible.
+
+
+Les mentions publiques conservent également une attribution d'auteur à trois états : cible, autre auteur ou auteur non vérifiable. L'attribution utilise uniquement les identifiants d'expéditeur fournis avec le résultat public Telegram ; le username de l'auteur n'est affiché que si Telegram le fournit publiquement. Une attribution inconnue reste inconnue, sans déduction à partir du texte ou du groupe source.
