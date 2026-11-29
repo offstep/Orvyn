@@ -797,7 +797,7 @@ dossier.write_text(dtext)
 # Register the bot screen in the workspace after the other screen injections.
 replace("src/App.tsx",
         "import { UsageScreen } from './screens/Usage';",
-        "import { UsageScreen } from './screens/Usage';\\nimport { BotsScreen } from './screens/Bots';")
+        "import { UsageScreen } from './screens/Usage';\nimport { BotsScreen } from './screens/Bots';")
 replace("src/App.tsx",
         "{route === 'messages' && <MessagesScreen />}",
         "{route === 'messages' && <MessagesScreen />}\\n          {route === 'bots' && <BotsScreen />}")
