@@ -24,8 +24,19 @@ export function SignalsTab({ account: a }: { account: TgAccount }) {
   };
 
   const posts = [...a.posts].sort((x, y) => +new Date(y.at) - +new Date(x.at));
-  const freq = postingFrequency(a.posts);
-  const hist = hourHistogram(a.posts);
+  const [period, setPeriod] = useState<'all' | 1 | 7 | 30>('all');
+  const periodStart = period === 'all' ? null : Date.now() - period * 24 * 60 * 60 * 1000;
+  const visiblePosts = periodStart ? posts.filter((p) => +new Date(p.at) >= periodStart) : posts;
+  const totalViews = visiblePosts.reduce((n, p) => n + (p.views || 0), 0);
+  const totalForwards = visiblePosts.reduce((n, p) => n + (p.forwards || 0), 0);
+  const mediaCount = visiblePosts.filter((p) => p.hasMedia).length;
+  const topPost = [...visiblePosts].sort((x, y) => (y.views || 0) - (x.views || 0))[0];
+  const engagementSignals = visiblePosts.filter((p) => (p.views || 0) >= 1000 || (p.forwards || 0) >= 3);
+  const dayCounts = new Map<string, number>();
+  visiblePosts.forEach((p) => { const day = new Date(p.at).toISOString().slice(0, 10); dayCounts.set(day, (dayCounts.get(day) || 0) + 1); });
+  const peakDay = [...dayCounts.entries()].sort((x, y) => y[1] - x[1])[0];
+  const freq = postingFrequency(visiblePosts);
+  const hist = hourHistogram(visiblePosts);
   const max = Math.max(1, ...hist);
   const empty = a.posts.length === 0 && a.mentions.length === 0 && a.profileChanges.length === 0;
   return (
@@ -39,20 +50,32 @@ export function SignalsTab({ account: a }: { account: TgAccount }) {
         {collectionMessage && <p className="muted-text" role="status">{collectionMessage}</p>}
         {collectionError && <p className="auth-error" role="alert">{collectionError}</p>}
       </Section>
-      <div className="tiles">
-        <div className="tile"><span>Publications observées</span><strong>{a.posts.length}</strong></div>
-        <div className="tile"><span>Vues cumulées</span><strong>{a.posts.reduce((n, p) => n + (p.views || 0), 0).toLocaleString('fr-FR')}</strong></div>
-        <div className="tile"><span>Transferts</span><strong>{a.posts.reduce((n, p) => n + (p.forwards || 0), 0).toLocaleString('fr-FR')}</strong></div>
-        <div className="tile"><span>Signaux</span><strong>{a.posts.filter((p) => (p.views || 0) >= 1000 || (p.forwards || 0) >= 3).length}</strong></div>
-        <div className="tile"><span>Fréquence</span><strong className={freq ? 'sm' : 'sm muted'}>{freq ?? UNAVAILABLE}</strong></div>
-        <div className="tile"><span>Dernière publication</span><strong className={posts[0] ? 'sm' : 'sm muted'}>{posts[0] ? formatDate(posts[0].at, true) : UNAVAILABLE}</strong></div>
-      </div>
+      <Section title="Vue intelligence publique">
+        <div className="segmented" role="group" aria-label="Période d’analyse">
+          {(['all', 1, 7, 30] as const).map((value) => (
+            <button key={String(value)} type="button" className={period === value ? 'active' : ''} onClick={() => setPeriod(value)}>
+              {value === 'all' ? 'Tout' : value === 1 ? '24 h' : value === 7 ? '7 j' : '30 j'}
+            </button>
+          ))}
+        </div>
+        <div className="tiles">
+          <div className="tile"><span>Publications</span><strong>{visiblePosts.length}</strong></div>
+          <div className="tile"><span>Vues cumulées</span><strong>{totalViews.toLocaleString('fr-FR')}</strong></div>
+          <div className="tile"><span>Transferts</span><strong>{totalForwards.toLocaleString('fr-FR')}</strong></div>
+          <div className="tile"><span>Signaux</span><strong>{engagementSignals.length}</strong></div>
+          <div className="tile"><span>Pic d’activité</span><strong className="sm">{peakDay ? `${peakDay[1]} post${peakDay[1] > 1 ? 's' : ''}` : UNAVAILABLE}</strong></div>
+          <div className="tile"><span>Médias</span><strong>{mediaCount}</strong></div>
+          <div className="tile"><span>Fréquence</span><strong className={freq ? 'sm' : 'sm muted'}>{freq ?? UNAVAILABLE}</strong></div>
+          <div className="tile"><span>Dernière publication</span><strong className={visiblePosts[0] ? 'sm' : 'sm muted'}>{visiblePosts[0] ? formatDate(visiblePosts[0].at, true) : UNAVAILABLE}</strong></div>
+        </div>
+        {topPost && <div className="callout"><strong>Publication la plus vue</strong><span>{topPost.excerpt}</span><small>{(topPost.views || 0).toLocaleString('fr-FR')} vues · {(topPost.forwards || 0).toLocaleString('fr-FR')} transferts · {formatDate(topPost.at, true)}</small></div>}
+      </Section>
       <Section title="Signaux d’engagement">
-        {a.posts.filter((p) => (p.views || 0) >= 1000 || (p.forwards || 0) >= 3).length === 0 ? (
+        {engagementSignals.length === 0 ? (
           <p className="muted-text">Aucun signal au-dessus des seuils actuels (≥ 1 000 vues ou ≥ 3 transferts).</p>
         ) : (
           <ul className="rows">
-            {a.posts.filter((p) => (p.views || 0) >= 1000 || (p.forwards || 0) >= 3).slice(0, 12).map((p) => (
+            {engagementSignals.slice(0, 12).map((p) => (
               <li key={p.id}>
                 <span className="mini-icon k-important"><LuZap size={16} /></span>
                 <span className="rows-main">
@@ -88,7 +111,7 @@ export function SignalsTab({ account: a }: { account: TgAccount }) {
           <p className="muted-text">Indisponible — aucune publication collectée.</p>
         ) : (
           <ul className="rows">
-            {posts.map((p) => (
+            {visiblePosts.map((p) => (
               <li key={p.id}>
                 <span className="mini-icon k-publication"><LuSend size={16} /></span>
                 <span className="rows-main">
