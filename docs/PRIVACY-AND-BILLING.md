@@ -66,3 +66,14 @@ La route authentifiée `GET /telegram/public-index/{username}` interroge trois i
 Les fournisseurs sont interrogés en parallèle. ORVYN normalise les URL HTTP(S), retire les doublons, conserve le fournisseur, le domaine, le titre, l'extrait et la date lorsqu'elle est fournie. Un fournisseur absent, limité ou indisponible ne bloque pas les autres.
 
 Les résultats GDELT et Wikimedia, comme toute correspondance hors Telegram, sont des correspondances textuelles du username et ne constituent jamais une preuve d'identité avec le compte Telegram cible. Ils restent séparés des publications Telegram attribuées et des mentions. Les clés d'API sont uniquement côté serveur. La route applique une limite de huit requêtes par minute et par utilisateur authentifié.
+
+
+## Phase 10 — index persistant des observations publiques
+
+Les messages attribués au compte, les mentions publiques et les correspondances d'index externes peuvent être conservés dans `public.observations`. Chaque ligne conserve le propriétaire Supabase, le compte suivi, le fournisseur/source, l'URL, l'identifiant de la source, le type d'événement, l'extrait, la date de publication lorsqu'elle existe, la date de collecte et les métadonnées de provenance.
+
+L'écriture utilise la session Supabase de l'utilisateur et les politiques RLS existantes. Le compte Telegram est rattaché à `tracked_accounts` par propriétaire, plateforme et handle ; les observations sont dédupliquées par compte et identifiant de source. Les lectures sont limitées au propriétaire et au compte suivi. Aucun secret `service_role` n'est envoyé au navigateur.
+
+Les résultats d'index externes restent explicitement non vérifiés : un username identique n'établit pas une identité commune. Les messages Telegram attribués à la cible restent distincts des mentions publiées par des tiers. Les dates de publication et de collecte ne sont pas confondues.
+
+La consultation de l'historique persistant ne lance pas de collecte automatique. Les rafraîchissements restent déclenchés par l'utilisateur ; aucun traitement planifié ni collecte en arrière-plan n'est activé dans cette phase.
