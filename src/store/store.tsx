@@ -13,6 +13,7 @@ interface Store {
   addEvidence: (id: string, e: Omit<Evidence, 'id' | 'collectedAt'>) => void;
   addTimelineEvent: (id: string, e: Pick<TimelineEvent, 'title' | 'detail' | 'at'>) => void;
   applyCollectedPosts: (id: string, posts: Post[], profile: { title: string | null; description: string | null }) => void;
+  applyAuthoredPosts: (id: string, posts: Post[]) => void;
   applyProfileSnapshot: (id: string, profile: {id:string;username:string;display_name:string|null;bio:string|null;verified:boolean;scam:boolean;fake:boolean;bot:boolean;deleted:boolean;photo_available:boolean;photo_id:string|null;observed_at:string;profile_url:string}) => void;
 }
 
@@ -70,6 +71,7 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
         status: 'ouvert',
         links: [],
         posts: [],
+        authoredPosts: [],
         mentions: [],
         profileChanges: [],
         profileSnapshots: [],
@@ -170,6 +172,18 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
     },
     [commit],
   );
+
+  const applyAuthoredPosts = useCallback((id: string, collected: Post[]) => {
+    const account = dbRef.current.accounts.find((a) => a.id === id);
+    if (!account) return;
+    const merged = new Map((account.authoredPosts ?? []).map((post) => [post.id, post]));
+    for (const post of collected) merged.set(post.id, { ...merged.get(post.id), ...post });
+    const ordered = [...merged.values()].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+    const freshCount = ordered.length - (account.authoredPosts ?? []).length;
+    patch(id, (a) => ({ ...a, authoredPosts: ordered,
+      timeline: freshCount > 0 ? [{ id: uid('t'), at: new Date().toISOString(), observedAt: new Date().toISOString(), title: 'Messages publics rédigés collectés', detail: freshCount + ' nouvelle(s) publication(s) publique(s) attribuée(s) au compte.', source: 'Telegram public search' }, ...a.timeline] : a.timeline,
+    }), freshCount > 0 ? log(id, 'publication', 'Collecte des messages publics rédigés', freshCount + ' nouvelle(s) publication(s) enregistrée(s).', 'Collecteur ORVYN') : undefined);
+  }, [commit]);
 
   const applyProfileSnapshot = useCallback((id: string, profile: {
     id: string; username: string; display_name: string | null; bio: string | null;
