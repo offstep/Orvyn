@@ -44,7 +44,7 @@ export function MessagesTab({ account }: { account: TgAccount }) {
     setCollecting(true); setCollectError(null); setCollectInfo(null);
     try {
       const result = await api<{posts:Post[];count:number;pages_scanned:number}>(`/telegram/public-authored/${encodeURIComponent(account.username)}`);
-      applyAuthoredPosts(account.id, result.posts);
+      applyAuthoredPosts(account.id, (result.posts as any[]).map((post) => ({ ...post, sourceUsername: post.source_username, sourceTitle: post.source_title })));
       setCollectInfo(`${result.count} message(s) public(s) attribué(s) au compte trouvés sur ${result.pages_scanned} page(s).`);
     } catch (error) { setCollectError(error instanceof Error ? error.message : 'La recherche a échoué.'); }
     finally { setCollecting(false); }
@@ -60,7 +60,7 @@ export function MessagesTab({ account }: { account: TgAccount }) {
       <button role="tab" aria-selected={mode==='authored'} className={mode==='authored'?'active':''} onClick={()=>{setMode('authored');setQuery('');setCollectError(null);setCollectInfo(null);}}><LuPenLine size={15}/> Messages du compte <span>{account.authoredPosts?.length ?? 0}</span></button>
       <button role="tab" aria-selected={mode==='mentions'} className={mode==='mentions'?'active':''} onClick={()=>{setMode('mentions');setQuery('');setCollectError(null);setCollectInfo(null);}}><LuAtSign size={15}/> Mentions publiques <span>{account.posts?.length ?? 0}</span></button>
     </div>
-    <div className="messages-intro"><div className="messages-avatar">{(account.displayName || account.username).slice(0,1).toUpperCase()}</div><div><strong>@{account.username}</strong><small>{mode==='authored'?'Messages de groupes publics attribués à cet utilisateur par Telegram.':'Publications de tiers mentionnant explicitement ce compte.'}</small></div></div>
+    <div className="messages-intro"><div className="messages-avatar">{(account.displayName || account.username).slice(0,1).toUpperCase()}</div><div><strong>@{account.username}</strong><small>{mode==='authored'?'Messages de groupes publics attribués à cet utilisateur par Telegram.':'Publications publiques mentionnant ce username ; l’auteur est vérifié séparément.'}</small></div></div>
     <div className="messages-actions">
       <button className="btn primary" onClick={() => void collectDeepResearch()} disabled={collecting}>{collecting ? "Collecte en cours…" : "Lancer la collecte approfondie"}</button>
       <button className="btn secondary" onClick={()=>void (mode==='authored'?collectAuthored():collectMentions(null))} disabled={collecting}>{collecting?'Recherche en cours…':mode==='authored'?'Rechercher ses messages publics':'Rechercher les mentions publiques'}</button>
