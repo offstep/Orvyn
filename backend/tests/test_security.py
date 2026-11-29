@@ -1,0 +1,95 @@
+import os
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+
+# Configure required settings before importing the API module.
+os.environ.setdefault("SUPABASE_URL", "https://example.supabase.co")
+os.environ.setdefault("SESSION_ENCRYPTION_KEY", Fernet.generate_key().decode())
+os.environ.setdefault("DATA_DIR", "/tmp/orvyn-test-sessions")
+os.environ.setdefault("TELEGRAM_API_ID", "0")
+os.environ.setdefault("TELEGRAM_API_HASH", "")
+
+from backend import main as api  # noqa: E402
+
+
+def test_session_path_accepts_only_uuid_user_ids():
+    user_id = str(uuid4())
+    assert api.session_path(user_id).name == f"{user_id}.enc"
+    with pytest.raises(api.HTTPException) as error:
+        api.session_path("../../outside")
+    assert error.value.status_code == 401
+
+
+def test_telegram_session_is_encrypted_and_round_trips(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "DATA_DIR", tmp_path)
+    user_id = str(uuid4())
+
+    api.save_session(user_id, "telegram-session-secret")
+    target = api.session_path(user_id)
+
+    assert target.exists()
+    assert b"telegram-session-secret" not in target.read_bytes()
+    assert api.load_session(user_id) == "telegram-session-secret"
+    assert target.stat().st_mode & 0o777 == 0o600
+
+
+def test_missing_or_invalid_session_is_not_exposed(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "DATA_DIR", tmp_path)
+    with pytest.raises(api.HTTPException) as error:
+        api.load_session(str(uuid4()))
+    assert error.value.status_code == 404
+
+
+def test_expired_pending_challenge_is_removed():
+    user_id = str(uuid4())
+    api.pending[user_id] = {"expires_at": 0}
+    with pytest.raises(api.HTTPException) as error:
+        api.get_pending(user_id)
+    assert error.value.status_code == 410
+    assert user_id not in api.pending
+
+
+def test_code_delivery_metadata_contains_no_secret_values():
+    sent = SimpleNamespace(
+        type=SimpleNamespace(length=5).__class__.__name__,
+        next_type=None,
+    )
+    # Use a Telegram-like type object without importing internal constructors.
+    sent.type = type("SentCodeTypeSms", (), {"length": 5})()
+    metadata = api.sent_code_metadata(sent)
+
+    assert metadata["delivery_channel"] == "sms"
+    assert metadata["code_length"] == 5
+    assert "phone" not in metadata
+    assert "phone_code_hash" not in metadata
+    assert "code" not in metadata
+
+
+def test_api_security_headers_and_auth_rate_limit():
+    api._rate_buckets.clear()
+    client = TestClient(api.app)
+
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert health.headers["X-Content-Type-Options"] == "nosniff"
+    assert health.headers["X-Frame-Options"] == "DENY"
+    assert health.headers["Referrer-Policy"] == "no-referrer"
+
+    for _ in range(5):
+        response = client.post(
+            "/telegram/auth/start",
+            json={"phone": "+22901020304"},
+        )
+        assert response.status_code == 401
+        assert response.headers["Cache-Control"] == "no-store"
+
+    limited = client.post(
+        "/telegram/auth/start",
+        json={"phone": "+22901020304"},
+    )
+    assert limited.status_code == 429
+    assert "Retry-After" in limited.headers
