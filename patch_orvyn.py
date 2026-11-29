@@ -112,7 +112,7 @@ if "import { MessagesTab }" not in dtext:
 if "id: 'relations'" not in dtext:
     dtext = dtext.replace("  { id: 'signals', n: '02', label: 'Signaux et activité' },", "  { id: 'signals', n: '02', label: 'Signaux et activité' },\n  { id: 'messages', n: '03', label: 'Messages' },\n  { id: 'relations', n: '04', label: 'Relations publiques' },", 1)
 if "tab === 'relations'" not in dtext:
-    dtext = dtext.replace("{tab === 'signals' && <SignalsTab account={account} />}", "{tab === 'signals' && <SignalsTab account={account} />}\n              {tab === 'messages' && <MessagesTab account={account} />}\n              {tab === 'relations' && <RelationsTab account={account />} />".replace('account={account />','account={account} />'), 1)
+    dtext = dtext.replace("{tab === 'signals' && <SignalsTab account={account} />}", "{tab === 'signals' && <SignalsTab account={account} />}\\n              {tab === 'messages' && <MessagesTab account={account} />}\\n              {tab === 'relations' && <RelationsTab account={account} />}", 1)
 dossier.write_text(dtext)
 
 replace("src/investigation/Dossier.tsx", 'Dossier d\'investigation', 'Dossier du compte')
