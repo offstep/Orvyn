@@ -348,38 +348,6 @@ async def telegram_status(user_id: str = Depends(current_user)):
     return {"connected": session_path(user_id).exists()}
 
 
-@app.get("/telegram/groups")
-async def telegram_groups(user_id: str = Depends(current_user)):
-    require_telegram_config()
-    session_string = load_session(user_id)
-    client = TelegramClient(StringSession(session_string), API_ID, API_HASH)
-    try:
-        await client.connect()
-        if not await client.is_user_authorized():
-            remove_session(user_id)
-            raise HTTPException(status_code=401, detail="Session Telegram expirée. Reconnecte ton compte.")
-        groups = []
-        async for dialog in client.iter_dialogs():
-            entity = dialog.entity
-            if getattr(entity, "megagroup", False) or getattr(entity, "broadcast", False):
-                groups.append({
-                    "id": str(entity.id),
-                    "title": dialog.name,
-                    "username": getattr(entity, "username", None),
-                    "kind": "channel" if getattr(entity, "broadcast", False) else "group",
-                })
-        return {"groups": groups}
-    except HTTPException:
-        raise
-    except FloodWaitError as exc:
-        raise HTTPException(status_code=429, detail=f"Telegram demande d'attendre {exc.seconds} secondes.") from None
-    except Exception:
-        raise HTTPException(status_code=502, detail="Impossible de récupérer les groupes accessibles.") from None
-    finally:
-        await client.disconnect()
-
-
-
 @app.get("/telegram/public-accounts/{username}")
 async def telegram_public_account(username: str, user_id: str = Depends(current_user)):
     clean = username.strip().lstrip("@")
