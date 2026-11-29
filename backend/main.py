@@ -118,6 +118,33 @@ def load_session(user_id: str) -> str:
     except (FileNotFoundError, InvalidToken):
         raise HTTPException(status_code=404, detail="Aucun compte Telegram connecté.") from None
 
+async def authorized_client(user_id: str) -> TelegramClient:
+    """Open the current user's encrypted Telegram session without exposing its contents."""
+    require_telegram_config()
+    session_string = load_session(user_id)
+    client = TelegramClient(StringSession(session_string), API_ID, API_HASH)
+    try:
+        await client.connect()
+        if not await client.is_user_authorized():
+            await client.disconnect()
+            raise HTTPException(status_code=401, detail="La session Telegram a expiré. Reconnectez votre compte.")
+        return client
+    except HTTPException:
+        raise
+    except FloodWaitError as exc:
+        try:
+            await client.disconnect()
+        except Exception:
+            pass
+        raise HTTPException(status_code=429, detail=f"Telegram demande d'attendre {exc.seconds} secondes.") from None
+    except Exception as exc:
+        try:
+            await client.disconnect()
+        except Exception:
+            pass
+        logger.warning("Telegram session connection failed (%s): %s", type(exc).__name__, str(exc))
+        raise HTTPException(status_code=502, detail="Impossible de joindre Telegram avec cette session. Reconnectez votre compte si le problème persiste.") from None
+
 
 def remove_session(user_id: str) -> None:
     session_path(user_id).unlink(missing_ok=True)
@@ -346,6 +373,24 @@ async def auth_password(body: PasswordRequest, user_id: str = Depends(current_us
 @app.get("/telegram/status")
 async def telegram_status(user_id: str = Depends(current_user)):
     return {"connected": session_path(user_id).exists()}
+
+
+@app.get("/telegram/me")
+async def telegram_me(user_id: str = Depends(current_user)):
+    client = await authorized_client(user_id)
+    try:
+        me = await client.get_me()
+        if me is None:
+            raise HTTPException(status_code=401, detail="La session Telegram n'est plus valide. Reconnectez votre compte.")
+        return {
+            "id": str(me.id),
+            "username": getattr(me, "username", None),
+            "first_name": getattr(me, "first_name", None),
+            "last_name": getattr(me, "last_name", None),
+            "verified": bool(getattr(me, "verified", False)),
+        }
+    finally:
+        await client.disconnect()
 
 
 @app.get("/telegram/public-accounts/{username}")
