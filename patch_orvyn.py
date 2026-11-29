@@ -16,9 +16,9 @@ def replace(rel, old, new):
 # Navigation: groups/channels are no longer product surfaces.
 routes = """import { useCallback, useEffect, useState } from 'react';
 import type { IconType } from 'react-icons';
-import { LuLayoutDashboard, LuSearch, LuActivity, LuChartColumn, LuTrendingUp, LuHistory, LuUserRound, LuSettings, LuLifeBuoy, LuFolderOpen, LuMessageSquare } from 'react-icons/lu';
+import { LuLayoutDashboard, LuSearch, LuActivity, LuChartColumn, LuTrendingUp, LuHistory, LuUserRound, LuSettings, LuLifeBuoy, LuFolderOpen, LuMessageSquare, LuCreditCard } from 'react-icons/lu';
 
-export type RouteId = 'overview' | 'groups' | 'explore' | 'search' | 'collections' | 'favorites' | 'dossiers' | 'messages' | 'activity' | 'analyses' | 'trends' | 'history' | 'account' | 'settings' | 'help';
+export type RouteId = 'overview' | 'groups' | 'explore' | 'search' | 'collections' | 'favorites' | 'dossiers' | 'messages' | 'activity' | 'analyses' | 'trends' | 'history' | 'account' | 'usage' | 'settings' | 'help';
 
 export interface RouteDef { id: RouteId; path: string; label: string; Icon: IconType; section: string; soon?: boolean }
 
@@ -32,7 +32,7 @@ export const ROUTES: RouteDef[] = [
   { id: 'analyses', path: '/analyses', label: 'Analyses', Icon: LuChartColumn, section: 'Analyse', soon: true },
   { id: 'trends', path: '/tendances', label: 'Tendances', Icon: LuTrendingUp, section: 'Analyse', soon: true },
   { id: 'history', path: '/historique', label: 'Historique', Icon: LuHistory, section: 'Analyse', soon: true },
-  { id: 'account', path: '/compte', label: 'Mon compte', Icon: LuUserRound, section: 'Compte' },
+  { id: 'account', path: '/compte', label: 'Mon compte', Icon: LuUserRound, section: 'Compte' },\n  { id: 'usage', path: '/utilisation', label: 'Utilisation et tarifs', Icon: LuCreditCard, section: 'Compte' },
   { id: 'settings', path: '/parametres', label: 'Paramètres', Icon: LuSettings, section: 'Compte' },
   { id: 'help', path: '/aide', label: 'Aide et assistance', Icon: LuLifeBuoy, section: 'Compte' },
 ];
@@ -65,10 +65,10 @@ p("src/shell/routes.ts").write_text(routes)
 # App: add global Messages screen and make the overview account-centric.
 replace("src/App.tsx",
         "import { JournalScreen } from './screens/Journal';",
-        "import { JournalScreen } from './screens/Journal';\nimport { MessagesScreen } from './screens/Messages';")
+        "import { JournalScreen } from './screens/Journal';\nimport { MessagesScreen } from './screens/Messages';\nimport { UsageScreen } from './screens/Usage';")
 replace("src/App.tsx",
         "{route === 'dossiers' && <AccountsScreen onAdd={() => setAdding(true)} onOpen={open} onDelete={setDeleting} />}",
-        "{route === 'dossiers' && <AccountsScreen onAdd={() => setAdding(true)} onOpen={open} onDelete={setDeleting} />}\n          {route === 'messages' && <MessagesScreen />}")
+        "{route === 'dossiers' && <AccountsScreen onAdd={() => setAdding(true)} onOpen={open} onDelete={setDeleting} />}\n          {route === 'messages' && <MessagesScreen />}\n          {route === 'usage' && <UsageScreen />}")
 replace("src/App.tsx",
         "{route === 'overview' && <Overview go={go} openDossier={open} onConnect={connect} openGroup={setGroup} />}",
         "{route === 'overview' && <Overview go={go} openDossier={open} onConnect={connect} />}")
@@ -524,7 +524,61 @@ export function MessagesTab({ account: a }: { account: TgAccount }) {
 """
 p("src/investigation/tabs/MessagesTab.tsx").write_text(messages_tab)
 
-print("ORVYN personal-account/message patch applied")
+
+# Phase 5: transparent usage and billing status; no payment provider is configured.
+const usageScreen = `import { LuCreditCard, LuShieldCheck, LuHeartHandshake, LuDatabase } from 'react-icons/lu';
+import { PageHeader } from '../shell/Shell';
+import { useStore } from '../store/store';
+
+export function UsageScreen() {
+  const { db } = useStore();
+  const accounts = db.accounts.length;
+  const messages = db.accounts.reduce((n, a) => n + (a.posts || []).length, 0);
+  const mentions = db.accounts.reduce((n, a) => n + (a.mentions || []).length, 0);
+  const observations = messages + mentions + db.accounts.reduce((n, a) => n + (a.profileChanges || []).length, 0);
+  return (
+    <>
+      <PageHeader eyebrow="Compte" title="Utilisation et tarifs" subtitle="Transparence sur l’utilisation du service, la facturation et la protection des données." />
+      <section className="panel">
+        <div className="panel-head"><h2><LuCreditCard size={18} /> Facturation</h2><span className="status-pill">Non activée</span></div>
+        <div className="pad">
+          <p><strong>Aucun paiement n’est actuellement activé dans ORVYN.</strong></p>
+          <p className="muted-text">Aucun prélèvement, crédit payant ou tarif n’est appliqué. La facturation à l’usage sera annoncée ici avec ses unités, ses prix et ses conditions avant toute activation.</p>
+        </div>
+      </section>
+      <section className="panel">
+        <div className="panel-head"><h2><LuDatabase size={18} /> Activité enregistrée dans cet espace</h2></div>
+        <div className="stats">
+          <div className="stat"><span className="stat-lab">Comptes suivis</span><strong className="stat-val">{accounts}</strong></div>
+          <div className="stat"><span className="stat-lab">Messages du compte</span><strong className="stat-val">{messages}</strong></div>
+          <div className="stat"><span className="stat-lab">Mentions publiques</span><strong className="stat-val">{mentions}</strong></div>
+          <div className="stat"><span className="stat-lab">Observations disponibles</span><strong className="stat-val">{observations}</strong></div>
+        </div>
+        <p className="muted-text pad">Ces compteurs décrivent les éléments actuellement enregistrés dans votre interface. Ils ne constituent pas une facture ni un décompte financier.</p>
+      </section>
+      <section className="panel">
+        <div className="panel-head"><h2><LuShieldCheck size={18} /> Données et sécurité</h2></div>
+        <div className="pad">
+          <ul className="plain-list">
+            <li>Les sessions Telegram sont chiffrées côté serveur et isolées par identifiant de compte ORVYN.</li>
+            <li>Les identifiants de session et codes de connexion ne sont pas affichés dans l’interface.</li>
+            <li>Les collectes de recherche portent sur des contenus publics accessibles via Telegram.</li>
+            <li>Les limites de requêtes protègent les points d’authentification et de recherche.</li>
+          </ul>
+        </div>
+      </section>
+      <section className="panel">
+        <div className="panel-head"><h2><LuHeartHandshake size={18} /> Contribution humanitaire</h2></div>
+        <div className="pad">
+          <p className="muted-text">Aucun pourcentage de revenu ni versement humanitaire n’est annoncé à ce stade. Une contribution ne sera affichée comme active que lorsqu’un mécanisme traçable et vérifiable sera défini.</p>
+        </div>
+      </section>
+    </>
+  );
+}
+`;
+p('src/screens/Usage.tsx').write_text(usageScreen);
+\nprint("ORVYN personal-account/message patch applied")
 
 relations_tab = r'''import { LuNetwork, LuExternalLink, LuMessageSquare } from 'react-icons/lu';
 import { Section } from '../shared';
