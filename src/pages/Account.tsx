@@ -70,7 +70,7 @@ export function AccountPage({ go, onConnect }: { go: (r: RouteId) => void; onCon
             </dl>
           ) : <p className="muted-text">{tg.state === 'unreachable' ? (tg.error ?? 'Impossible de joindre le serveur.') : 'Aucun compte Telegram n’est relié à votre espace ORVYN.'}</p>}
           <div className="row-actions start">
-            {tg.state === 'connected' && <button className="btn ghost" onClick={() => void tg.loadGroups()} disabled={tg.groupsLoading}>{tg.groupsLoading ? <Spinner /> : null} Actualiser la connexion</button>}
+            {tg.state === 'connected' && <button className="btn ghost" onClick={() => void tg.refresh()} disabled={tg.state === 'checking'}>{tg.state === 'checking' ? <Spinner /> : null} Actualiser la connexion</button>}
             {tg.state === 'disconnected' && <button className="btn primary" onClick={onConnect}><LuPlug size={16} /> Connecter Telegram</button>}
             {tg.state === 'unreachable' && <button className="btn ghost" onClick={() => void tg.refresh()}>Réessayer</button>}
           </div>
