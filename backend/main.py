@@ -62,6 +62,7 @@ _rate_limits = {
     "/telegram/public-authored/": (30, 60),
     "/telegram/public-mentions/": (30, 60),
     "/telegram/public-accounts/": (30, 60),
+    "/telegram/public-research/": (10, 60),
 }
 
 def _rate_bucket_key(request: Request, route_key: str) -> str:
@@ -503,6 +504,61 @@ async def telegram_public_account(username: str, user_id: str = Depends(current_
         }
     finally:
         await client.disconnect()
+
+@app.get("/telegram/public-research/{username}")
+async def telegram_public_research(username: str, user_id: str = Depends(current_user)):
+    """Build one provenance-preserving dossier from public Telegram profile, authored posts and mentions."""
+    clean = username.strip().lstrip("@")
+    if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", clean):
+        raise HTTPException(status_code=422, detail="Username Telegram invalide.")
+
+    # Reuse the narrowly scoped collectors so every evidence family keeps its own
+    # attribution rules. No private chats, contacts, phone numbers or hidden fields.
+    profile = await telegram_public_account(clean, user_id)
+    authored_result = await telegram_public_authored(clean, user_id)
+    mentions_result = await telegram_public_mentions(clean, 0, user_id)
+
+    collected_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    authored = authored_result.get("posts", [])
+    mentions = mentions_result.get("posts", [])
+
+    # Keep authored content and third-party mentions separate. A post can appear in
+    # both searches; the shared URL makes the overlap explicit without double-counting.
+    authored_urls = {post.get("url") for post in authored if post.get("url")}
+    for post in mentions:
+        post["also_found_as_authored"] = bool(post.get("url") in authored_urls)
+
+    authored_cap = authored_result.get("pages_scanned", 0) >= 75
+    mentions_cap = mentions_result.get("pages_scanned", 0) >= 10
+    return {
+        "target": profile,
+        "authored_publications": authored,
+        "public_mentions": mentions,
+        "collection": {
+            "collected_at": collected_at,
+            "source": "Telegram public search and public profile fields",
+            "scope": "Publicly accessible profile fields and public messages returned by Telegram search",
+            "counts": {
+                "authored": len(authored),
+                "mentions": len(mentions),
+                "overlap": sum(1 for post in mentions if post.get("also_found_as_authored")),
+            },
+            "coverage": {
+                "authored_search": "capped" if authored_cap else "observed",
+                "mention_search": "capped" if mentions_cap else "observed",
+                "complete_history_claimed": False,
+                "note": "Telegram search is not a complete archive. Results describe only the public items returned during this collection.",
+            },
+            "search_terms": authored_result.get("search_terms", []),
+            "pages_scanned": {
+                "authored": authored_result.get("pages_scanned", 0),
+                "mentions": mentions_result.get("pages_scanned", 0),
+            },
+            "has_more_mentions": mentions_result.get("has_more", False),
+            "next_mentions_cursor": mentions_result.get("next_offset_rate"),
+        },
+    }
+
 
 @app.delete("/telegram/disconnect")
 async def telegram_disconnect(user_id: str = Depends(current_user)):
