@@ -282,11 +282,11 @@ export function Overview({ go, openDossier, onConnect }: { go: (r: RouteId) => v
   };
 
   const observations = db.accounts.reduce((n, a) => n + a.posts.length + a.mentions.length + a.profileChanges.length, 0);
-  const messages = db.accounts.reduce((n, a) => n + (a.authoredPosts || []).length, 0);
+  const messages = db.accounts.reduce((n, a) => n + (a.posts || []).length, 0);
   const alerts = db.log.filter((l) => l.kind === 'important' || l.kind === 'profil');
   const activity = db.log.slice(0, 5);
   const openFor = (l: LogEntry) => (l.accountId && db.accounts.some((a) => a.id === l.accountId) ? () => openDossier(l.accountId!) : undefined);
-  const recentMessages = db.accounts.flatMap((a) => (a.authoredPosts || []).map((p) => ({ a, p }))).sort((x, y) => +new Date(y.p.at) - +new Date(x.p.at)).slice(0, 5);
+  const recentMessages = db.accounts.flatMap((a) => (a.posts || []).map((p) => ({ a, p }))).sort((x, y) => +new Date(y.p.at) - +new Date(x.p.at)).slice(0, 5);
   const followed = db.accounts.slice(0, 6);
 
   const hour = new Date().getHours();
@@ -454,7 +454,7 @@ import type { TgAccount } from '../../types';
 type MentionResult = { id: string; date: string; excerpt: string; url: string; source_username?: string | null; source_title?: string | null };
 
 export function MessagesTab({ account: a }: { account: TgAccount }) {
-  const { applyAuthoredPosts } = useStore();
+  const { applyCollectedPosts } = useStore();
   const [busy, setBusy] = useState(false);
   const [mentionBusy, setMentionBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -465,7 +465,7 @@ export function MessagesTab({ account: a }: { account: TgAccount }) {
     setBusy(true); setMessage(null); setError(null);
     try {
       const result = await collectTelegramPublicChannel(supabase, a.id, a.username);
-      applyAuthoredPosts(a.id, result.posts.map((p) => ({ id: p.id, at: p.publishedAt || result.collectedAt, excerpt: p.excerpt, url: p.url, sourceUsername: p.sourceUsername, sourceTitle: p.sourceTitle })));
+      applyCollectedPosts(a.id, result.posts.map((p) => ({ id: p.id, at: p.publishedAt || result.collectedAt, excerpt: p.excerpt, url: p.url, sourceUsername: p.sourceUsername, sourceTitle: p.sourceTitle })));
       setMessage(result.counts.found + ' message(s) public(s) trouvé(s).');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'La collecte des messages a échoué.');
@@ -490,9 +490,9 @@ export function MessagesTab({ account: a }: { account: TgAccount }) {
         <button className="btn secondary" onClick={collectAuthored} disabled={busy}><LuRefreshCw size={15} className={busy ? 'spin' : ''} /> {busy ? 'Recherche…' : 'Actualiser les messages publics'}</button>
         {message && <p className="muted-text" role="status">{message}</p>}
         {error && <p className="auth-error" role="alert">{error}</p>}
-        {!(a.authoredPosts || []).length ? <EmptyState icon={LuMessageSquare} title="Aucun message collecté" text="Lancez la recherche des messages publics de ce compte." /> : (
+        {!(a.posts || []).length ? <EmptyState icon={LuMessageSquare} title="Aucun message collecté" text="Lancez la recherche des messages publics de ce compte." /> : (
           <ul className="rows">
-            {[...(a.authoredPosts || [])].sort((x, y) => +new Date(y.at) - +new Date(x.at)).map((p) => (
+            {[...(a.posts || [])].sort((x, y) => +new Date(y.at) - +new Date(x.at)).map((p) => (
               <li key={p.id}>
                 <span className="mini-icon k-publication"><LuMessageSquare size={16} /></span>
                 <span className="rows-main"><strong>{p.excerpt}</strong><small>{formatDate(p.at, true)} · auteur confirmé</small></span>
@@ -533,7 +533,7 @@ import { formatDate } from '../../lib';
 import type { TgAccount } from '../../types';
 
 export function RelationsTab({ account: a }: { account: TgAccount }) {
-  const posts = a.authoredPosts || [];
+  const posts = a.posts || [];
   const sources = new Map<string, { username: string; title: string | null; count: number; latest: string; url: string | null }>();
   for (const p of posts) { const username = p.sourceUsername || 'source-inconnue'; const old = sources.get(username); sources.set(username, { username, title: p.sourceTitle || old?.title || null, count: (old?.count || 0) + 1, latest: !old || new Date(p.at) > new Date(old.latest) ? p.at : old.latest, url: p.url }); }
   const rows = [...sources.values()].sort((a,b) => b.count - a.count || +new Date(b.latest) - +new Date(a.latest));
