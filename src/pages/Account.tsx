@@ -39,7 +39,7 @@ export function AccountPage({ go, onConnect }: { go: (r: RouteId) => void; onCon
   };
 
   const exportData = () => {
-    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), dossiers: db.accounts, journal: db.log, favoris: lib.favorites, collections: lib.collections }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), dossiers: db.accounts, journal: db.log }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = 'orvyn-export.json'; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -105,7 +105,7 @@ export function AccountPage({ go, onConnect }: { go: (r: RouteId) => void; onCon
           <ul className="check-list">
             <li>ORVYN ne lit <b>aucun message privé</b> ni statut masqué.</li>
             <li>Numéros de téléphone et adresses IP d’autres utilisateurs : <b>jamais exposés</b>.</li>
-            <li>Vos dossiers et collections sont réservés à votre compte.</li>
+            <li>Vos dossiers sont réservés à votre compte.</li>
           </ul>
           <div className="row-actions start"><button className="btn ghost" onClick={exportData}><LuDownload size={16} /> Exporter mes données (JSON)</button></div>
         </Card>
@@ -117,15 +117,15 @@ export function AccountPage({ go, onConnect }: { go: (r: RouteId) => void; onCon
 
         <Card icon={LuTriangleAlert} title="Zone sensible" tone="danger">
           <div className="danger-row"><div><strong>Déconnecter Telegram</strong><span>Supprime la session Telegram chiffrée du serveur.</span></div><button className="btn danger-ghost" disabled={tg.state !== 'connected'} onClick={() => setConfirm('tg')}><LuUnplug size={16} /> Déconnecter</button></div>
-          <div className="danger-row"><div><strong>Supprimer mes données ORVYN</strong><span>Dossiers, journal, favoris et collections. Irréversible.</span></div><button className="btn danger-ghost" onClick={() => setConfirm('wipe')}><LuTrash2 size={16} /> Supprimer</button></div>
+          <div className="danger-row"><div><strong>Supprimer mes données ORVYN</strong><span>Dossiers et journal d’observations. Irréversible.</span></div><button className="btn danger-ghost" onClick={() => setConfirm('wipe')}><LuTrash2 size={16} /> Supprimer</button></div>
         </Card>
       </div>
 
       {confirm === 'tg' && <ConfirmModal title="Déconnecter Telegram ?" text="La session Telegram sera supprimée du serveur. La résolution de profils publics nécessitera une nouvelle connexion." action="Déconnecter" onClose={() => setConfirm(null)} onConfirm={() => tg.disconnect()} ok="Telegram déconnecté" />}
       {confirm === 'all' && <ConfirmModal title="Se déconnecter partout ?" text="Toutes vos sessions ORVYN seront fermées, sur tous vos appareils." action="Tout déconnecter" onClose={() => setConfirm(null)} onConfirm={async () => { const { error } = await supabase.auth.signOut({ scope: 'global' }); if (error) throw error; }} ok="Déconnecté de tous les appareils" />}
       {confirm === 'wipe' && (
-        <ConfirmModal title="Supprimer mes données ORVYN ?" text="Tous vos dossiers, observations, entrées de journal, favoris et collections seront effacés, et votre session Telegram supprimée. Votre identifiant de connexion Google n’est pas supprimé par cette action : sa suppression complète nécessite une procédure serveur non disponible pour l’instant." action="Tout supprimer" requireWord="SUPPRIMER" onClose={() => setConfirm(null)} ok="Données supprimées"
-          onConfirm={async () => { if (tg.state === 'connected') await tg.disconnect(); clearAll(); lib.clearAll(); }} />
+        <ConfirmModal title="Supprimer mes données ORVYN ?" text="Tous vos dossiers et entrées de journal seront effacés, et votre session Telegram supprimée. Votre identifiant de connexion Google n’est pas supprimé par cette action : sa suppression complète nécessite une procédure serveur non disponible pour l’instant." action="Tout supprimer" requireWord="SUPPRIMER" onClose={() => setConfirm(null)} ok="Données supprimées"
+          onConfirm={async () => { if (tg.state === 'connected') await tg.disconnect(); clearAll(); }} />
       )}
     </>
   );
