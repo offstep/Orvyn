@@ -38,6 +38,14 @@ export function SignalsTab({ account: a }: { account: TgAccount }) {
   const freq = postingFrequency(visiblePosts);
   const hist = hourHistogram(visiblePosts);
   const max = Math.max(1, ...hist);
+  const publicTimeline = [
+    ...visiblePosts.map((p) => ({ id: 'post-' + p.id, at: p.at, kind: 'publication', title: 'Publication publique observée', detail: p.excerpt, meta: (p.views || 0).toLocaleString('fr-FR') + ' vues · ' + (p.forwards || 0).toLocaleString('fr-FR') + ' transferts' })),
+    ...a.mentions.map((m) => ({ id: 'mention-' + m.id, at: m.at, kind: 'mention', title: 'Mention publique observée', detail: m.target, meta: m.context })),
+    ...a.profileChanges.map((p) => ({ id: 'change-' + p.id, at: p.at, kind: 'profil', title: 'Évolution du profil public', detail: p.field + ' modifié(e)', meta: (p.from ?? UNAVAILABLE) + ' → ' + (p.to ?? UNAVAILABLE) }))
+  ].sort((x, y) => +new Date(y.at) - +new Date(x.at)).slice(0, 30);
+  const relationCounts = new Map<string, number>();
+  a.mentions.forEach((m) => relationCounts.set(m.target, (relationCounts.get(m.target) || 0) + 1));
+  const publicRelations = [...relationCounts.entries()].sort((x, y) => y[1] - x[1]).slice(0, 8);
   const empty = a.posts.length === 0 && a.mentions.length === 0 && a.profileChanges.length === 0;
   return (
     <>
@@ -143,6 +151,42 @@ export function SignalsTab({ account: a }: { account: TgAccount }) {
       </Section>
 
       </div>
+      <Section title="Réseau public observé">
+        {publicRelations.length === 0 ? (
+          <p className="muted-text">Aucune relation publique observée pour le moment. ORVYN n’invente pas de relation sans observation source.</p>
+        ) : (
+          <div className="relation-grid">
+            {publicRelations.map(([target, count]) => (
+              <div className="relation-card" key={target}>
+                <span className="relation-node">@{target.replace(/^@/, '')}</span>
+                <span className="relation-line" aria-hidden="true" />
+                <span className="relation-count">{count} observation{count > 1 ? 's' : ''}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="muted-text relation-note">Relations basées uniquement sur les mentions publiques réellement collectées.</p>
+      </Section>
+
+      <Section title="Timeline publique">
+        {publicTimeline.length === 0 ? (
+          <p className="muted-text">Aucun événement public observé.</p>
+        ) : (
+          <ul className="public-timeline">
+            {publicTimeline.map((event) => (
+              <li key={event.id}>
+                <span className={`timeline-dot ${event.kind}`} aria-hidden="true" />
+                <span className="timeline-main">
+                  <strong>{event.title}</strong>
+                  <span>{event.detail}</span>
+                  <small>{formatDate(event.at, true)} · {event.meta}</small>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
       <Section title="Évolution des informations disponibles">
         {a.profileChanges.length === 0 ? (
           <p className="muted-text">Aucun changement de profil public observé.</p>
