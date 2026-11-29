@@ -35,3 +35,10 @@ Les secrets doivent être configurés dans les variables d'environnement du serv
 Les tables `tracked_accounts`, `observations` et `activity_logs` ont RLS activé. Les politiques `SELECT`, `INSERT`, `UPDATE` et `DELETE` limitent les opérations à `auth.uid() = user_id`; les observations et journaux sont également liés au compte et à son propriétaire par des clés étrangères composites. Les privilèges `TRUNCATE`, `REFERENCES` et `TRIGGER` inutiles ont été retirés des rôles `anon` et `authenticated`, car `TRUNCATE` ne suit pas les politiques RLS. Les tests SQL après migration confirment que ni `anon` ni `authenticated` ne peuvent exécuter `TRUNCATE` sur ces trois tables.
 
 L'audit Supabase signale encore que la protection des mots de passe compromis est désactivée. Ce réglage relève de la configuration Auth du projet et doit être activé dans le tableau de bord Supabase avant de considérer l'audit sécurité comme entièrement vert.
+
+
+## Phase 7 — tests de sécurité et contrôles de régression
+
+La CI exécute maintenant des tests ciblés sur les protections du backend : validation UUID des chemins de session, chiffrement et permissions des fichiers de session, absence de fuite du contenu de session, expiration des défis de connexion, filtrage des métadonnées OTP, en-têtes HTTP de sécurité et limitation des tentatives d'authentification. Ces tests ne remplacent pas un test d'intrusion ni une vérification multi-utilisateur en production.
+
+La protection Supabase contre les mots de passe compromis reste un réglage du tableau de bord Auth. Elle est disponible sur les offres Pro et supérieures. Ne pas la déclarer activée tant que le tableau de bord ne confirme pas le réglage.
