@@ -529,7 +529,7 @@ message_file = p("src/investigation/tabs/MessagesTab.tsx")
 message_source = message_file.read_text()
 message_source = message_source.replace(
     "  const [mentions, setMentions] = useState<MentionResult[]>([]);",
-    "  const [mentions, setMentions] = useState<MentionResult[]>([]);\\n  const [indexResults, setIndexResults] = useState<any | null>(null);\\n  const [indexBusy, setIndexBusy] = useState(false);",
+    "  const [mentions, setMentions] = useState<MentionResult[]>([]);\n  const [indexResults, setIndexResults] = useState<any | null>(null);\n  const [indexBusy, setIndexBusy] = useState(false);",
     1,
 )
 message_source = message_source.replace(
