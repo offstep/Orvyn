@@ -5,6 +5,7 @@ import io
 import os
 import re
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -98,9 +99,11 @@ def current_user(authorization: str | None = Header(default=None)) -> str:
 
 def session_path(user_id: str) -> Path:
     # Supabase sub is a UUID; never use user input as a filesystem path.
-    if not re.fullmatch(r"[0-9a-fA-F-]{36}", user_id):
-        raise HTTPException(status_code=401, detail="Identifiant utilisateur invalide.")
-    return DATA_DIR / f"{user_id}.enc"
+    try:
+        safe_user_id = str(uuid.UUID(user_id))
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=401, detail="Identifiant utilisateur invalide.") from None
+    return DATA_DIR / f"{safe_user_id}.enc"
 
 
 def save_session(user_id: str, session_string: str) -> None:
@@ -142,8 +145,11 @@ async def authorized_client(user_id: str) -> TelegramClient:
             await client.disconnect()
         except Exception:
             pass
-        logger.warning("Telegram session connection failed (%s): %s", type(exc).__name__, str(exc))
-        raise HTTPException(status_code=502, detail="Impossible de joindre Telegram avec cette session. Reconnectez votre compte si le problème persiste.") from None
+        if type(exc).__name__ in {"AuthKeyUnregisteredError", "AuthKeyDuplicatedError", "SessionRevokedError", "UserDeactivatedError", "UserDeactivatedBanError"}:
+            remove_session(user_id)
+            raise HTTPException(status_code=401, detail="La session Telegram a été révoquée ou désactivée. Reconnectez votre compte.") from None
+        logger.warning("Telegram session connection failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Impossible de joindre Telegram avec cette session. Réessaie dans un instant.") from None
 
 
 def remove_session(user_id: str) -> None:
@@ -176,7 +182,7 @@ async def watch_qr_login(user_id: str, item: dict[str, Any]) -> None:
     except asyncio.TimeoutError:
         item["qr_status"] = "expired"
     except Exception as exc:
-        logger.warning("Telegram QR login failed (%s): %s", type(exc).__name__, str(exc))
+        logger.warning("Telegram QR login failed (%s)", type(exc).__name__)
         item["qr_status"] = "failed"
 
 
@@ -267,7 +273,7 @@ async def auth_qr_start(user_id: str = Depends(current_user)):
         raise HTTPException(status_code=429, detail=f"Telegram demande d'attendre {exc.seconds} secondes.") from None
     except Exception as exc:
         await client.disconnect()
-        logger.warning("Telegram QR start failed (%s): %s", type(exc).__name__, str(exc))
+        logger.warning("Telegram QR start failed (%s)", type(exc).__name__)
         raise HTTPException(status_code=502, detail="Impossible de créer le QR code Telegram. Réessaie.") from None
     item = {"client": client, "qr": qr, "mode": "qr", "qr_status": "waiting", "expires_at": time.time() + 600}
     pending[user_id] = item
@@ -298,7 +304,7 @@ async def auth_qr_refresh(user_id: str = Depends(current_user)):
         item["qr_task"] = asyncio.create_task(watch_qr_login(user_id, item))
         return {"status": "qr_ready", "qr_url": qr.url, "qr_image": qr_image_data(qr.url), "expires_in_seconds": 35}
     except Exception as exc:
-        logger.warning("Telegram QR refresh failed (%s): %s", type(exc).__name__, str(exc))
+        logger.warning("Telegram QR refresh failed (%s)", type(exc).__name__)
         raise HTTPException(status_code=502, detail="Impossible de renouveler le QR code. Réessaie.") from None
 
 
@@ -324,7 +330,7 @@ async def auth_resend(user_id: str = Depends(current_user)):
         ) from None
     except Exception as exc:
         # Log the Telegram RPC error class/message for diagnosis; never log phone, OTP, or session data.
-        logger.warning("Telegram resend failed (%s): %s", type(exc).__name__, str(exc))
+        logger.warning("Telegram resend failed (%s)", type(exc).__name__)
         raise HTTPException(
             status_code=502,
             detail="Telegram ne permet pas encore de renvoyer le code. Attends le délai indiqué puis réessaie.",
