@@ -85,6 +85,7 @@ export interface TgAccount {
   status: CaseStatus;
   links: string[];
   posts: Post[];
+  authoredPosts: Post[];
   mentions: Mention[];
   profileChanges: ProfileChange[];
   profileSnapshots: ProfileSnapshot[];
