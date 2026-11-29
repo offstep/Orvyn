@@ -1,4 +1,7 @@
 import asyncio
+from collections import defaultdict, deque
+import hashlib
+import hmac
 import base64
 import logging
 import io
@@ -12,6 +15,7 @@ from typing import Any
 import jwt
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from telethon import TelegramClient, functions, types
@@ -44,6 +48,63 @@ JWKS_URL = f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json"
 
 fernet = Fernet(ENCRYPTION_KEY)
 app = FastAPI(title="ORVYN Telegram API", version="0.1.0")
+
+# Lightweight per-user API throttling. Keys are HMAC digests only: no raw IP,
+# bearer token, phone number, or session material is retained or logged.
+_rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+_rate_limits = {
+    "/telegram/auth/start": (5, 900),
+    "/telegram/auth/resend": (3, 900),
+    "/telegram/auth/code": (10, 900),
+    "/telegram/auth/password": (5, 900),
+    "/telegram/auth/qr/start": (5, 900),
+    "/telegram/auth/qr/refresh": (5, 900),
+    "/telegram/public-authored/": (30, 60),
+    "/telegram/public-mentions/": (30, 60),
+    "/telegram/public-accounts/": (30, 60),
+}
+
+def _rate_bucket_key(request: Request, route_key: str) -> str:
+    authorization = request.headers.get("authorization", "")
+    identity = authorization if authorization.startswith("Bearer ") else (request.client.host if request.client else "unknown")
+    digest = hmac.new(ENCRYPTION_KEY, identity.encode("utf-8"), hashlib.sha256).hexdigest()
+    return route_key + ":" + digest
+
+@app.middleware("http")
+async def security_and_rate_limit(request: Request, call_next):
+    path = request.url.path
+    limit = next(
+        ((maximum, window, route_key) for route_key, (maximum, window) in _rate_limits.items()
+         if path == route_key or (route_key.endswith("/") and path.startswith(route_key))),
+        None,
+    )
+    if limit:
+        maximum, window, route_key = limit
+        now = time.monotonic()
+        key = _rate_bucket_key(request, route_key)
+        bucket = _rate_buckets[key]
+        while bucket and now - bucket[0] >= window:
+            bucket.popleft()
+        if len(bucket) >= maximum:
+            retry_after = max(1, int(window - (now - bucket[0])))
+            response = JSONResponse(
+                status_code=429,
+                content={"detail": "Trop de requêtes. Réessayez après le délai indiqué."},
+                headers={"Retry-After": str(retry_after)},
+            )
+        else:
+            bucket.append(now)
+            response = await call_next(request)
+    else:
+        response = await call_next(request)
+
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if path.startswith("/telegram/auth/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
