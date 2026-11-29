@@ -134,7 +134,7 @@ jobs:
           git add src backend
           git commit -m "Replace group tracking with individual public account investigations" || true
           git remote set-url origin https://x-access-token:${{ github.token }}@github.com/offstep/Orvyn.git
-          git fetch origin main
+          git clean -fdx -e dist/ -e node_modules/\n          git fetch origin main
           git rebase origin/main
           git push origin HEAD:main
       - uses: actions/upload-pages-artifact@v3
