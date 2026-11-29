@@ -79,6 +79,9 @@ replace("src/App.tsx",
         "import { GroupSheet } from './components/GroupSheet';\n",
         "")
 replace("src/App.tsx",
+        "  const [group, setGroup] = useState<Group | null>(null);\n",
+        "")
+replace("src/App.tsx",
         "      {group && <GroupSheet group={group} onClose={() => setGroup(null)} onOpenDossier={open} />}\n",
         "")
 # Group UI is intentionally not rendered in the personal-account product.
