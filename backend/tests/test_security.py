@@ -93,3 +93,44 @@ def test_api_security_headers_and_auth_rate_limit():
     )
     assert limited.status_code == 429
     assert "Retry-After" in limited.headers
+
+
+def test_public_research_bundle_keeps_authored_and_mentions_separate(monkeypatch):
+    import asyncio
+
+    async def fake_profile(username, user_id):
+        return {"username": username, "observed_at": "2026-11-29T12:00:00Z"}
+
+    async def fake_authored(username, user_id):
+        return {
+            "posts": [{"id": "public:1", "url": "https://t.me/public/1", "at": "2026-11-28T10:00:00Z", "excerpt": "authored"}],
+            "pages_scanned": 75,
+            "search_terms": [username],
+        }
+
+    async def fake_mentions(username, offset_rate, user_id):
+        return {
+            "posts": [
+                {"id": "public:1", "url": "https://t.me/public/1", "at": "2026-11-28T10:00:00Z", "excerpt": "authored"},
+                {"id": "public:2", "url": "https://t.me/public/2", "at": "2026-11-28T11:00:00Z", "excerpt": "third-party mention"},
+            ],
+            "pages_scanned": 10,
+            "has_more": True,
+            "next_offset_rate": 100,
+        }
+
+    monkeypatch.setattr(api, "telegram_public_account", fake_profile)
+    monkeypatch.setattr(api, "telegram_public_authored", fake_authored)
+    monkeypatch.setattr(api, "telegram_public_mentions", fake_mentions)
+
+    result = asyncio.run(api.telegram_public_research("example", "user-id"))
+
+    assert len(result["authored_publications"]) == 1
+    assert len(result["public_mentions"]) == 2
+    assert result["collection"]["counts"]["overlap"] == 1
+    assert result["public_mentions"][0]["also_found_as_authored"] is True
+    assert result["public_mentions"][1]["also_found_as_authored"] is False
+    assert result["collection"]["coverage"]["authored_search"] == "capped"
+    assert result["collection"]["coverage"]["mention_search"] == "capped"
+    assert result["collection"]["coverage"]["complete_history_claimed"] is False
+    assert result["collection"]["next_mentions_cursor"] == 100
