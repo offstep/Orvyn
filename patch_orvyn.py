@@ -524,6 +524,48 @@ export function MessagesTab({ account: a }: { account: TgAccount }) {
 """
 p("src/investigation/tabs/MessagesTab.tsx").write_text(messages_tab)
 
+# Phase 9: expose the multi-provider public index in the packaged frontend.
+message_file = p("src/investigation/tabs/MessagesTab.tsx")
+message_source = message_file.read_text()
+message_source = message_source.replace(
+    "  const [mentions, setMentions] = useState<MentionResult[]>([]);",
+    "  const [mentions, setMentions] = useState<MentionResult[]>([]);\\n  const [indexResults, setIndexResults] = useState<any | null>(null);\\n  const [indexBusy, setIndexBusy] = useState(false);",
+    1,
+)
+message_source = message_source.replace(
+    "  const collectAuthored = async () => {",
+    """  const searchExternalIndexes = async () => {
+    setIndexBusy(true); setError(null); setIndexResults(null);
+    try {
+      const result = await api<any>('/telegram/public-index/' + encodeURIComponent(a.username));
+      setIndexResults(result);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'La recherche dans les index externes a échoué.');
+    } finally { setIndexBusy(false); }
+  };
+
+  const collectAuthored = async () => {""",
+    1,
+)
+message_source = message_source.replace(
+    '      <Section title="Messages du compte">',
+    """      <Section title="Index publics externes">
+        <p className="muted-text">Explore plusieurs index publics. Les correspondances de username hors Telegram ne prouvent pas une identité commune.</p>
+        <button className="btn secondary" onClick={searchExternalIndexes} disabled={indexBusy}><LuRefreshCw size={15} className={indexBusy ? 'spin' : ''} /> {indexBusy ? 'Exploration…' : 'Explorer les index externes'}</button>
+        {indexResults && <>
+          <p className="muted-text" role="status">{indexResults.count} résultat(s) · {indexResults.providers.map((provider: any) => provider.name + ': ' + provider.count + ' (' + provider.status + ')').join(' · ')}</p>
+          {indexResults.results.map((item: any) => <li key={item.url} className="row">
+            <span className="rows-main"><strong>{item.title}</strong><small>{item.provider} · {item.domain} · correspondance non vérifiée</small>{item.snippet && <small>{item.snippet}</small>}</span>
+            <a href={item.url} target="_blank" rel="noreferrer" aria-label="Ouvrir la source"><LuExternalLink size={15} /></a>
+          </li>)}
+          {!indexResults.count && <p className="muted-text">Aucun résultat retourné par les fournisseurs disponibles.</p>}
+        </>}
+      </Section>
+      <Section title="Messages du compte">""",
+    1,
+)
+message_file.write_text(message_source)
+
 
 # Phase 5: transparent usage and billing status; no payment provider is configured.
 usage_screen = r'''import { LuCreditCard, LuShieldCheck, LuHeartHandshake, LuDatabase } from 'react-icons/lu';
