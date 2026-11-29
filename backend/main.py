@@ -455,6 +455,79 @@ async def telegram_disconnect(user_id: str = Depends(current_user)):
     return {"status": "disconnected"}
 
 
+@app.get("/telegram/public-authored/{username}")
+async def telegram_public_authored(username: str, user_id: str = Depends(current_user)):
+    """Find publicly indexed group messages whose sender is the target user."""
+    clean = username.strip().lstrip("@")
+    if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", clean):
+        raise HTTPException(status_code=422, detail="Username Telegram invalide.")
+    client = await authorized_client(user_id)
+    try:
+        try:
+            target = await client.get_entity(clean)
+        except Exception:
+            raise HTTPException(status_code=404, detail="Compte Telegram public introuvable ou inaccessible.") from None
+        if not isinstance(target, User):
+            raise HTTPException(status_code=422, detail="La cible doit être un compte personnel.")
+        terms = []
+        for value in (getattr(target, "username", None), getattr(target, "first_name", None), getattr(target, "last_name", None)):
+            if value and value.strip() and value.strip() not in terms:
+                terms.append(value.strip()[:64])
+        found: dict[str, dict[str, Any]] = {}
+        pages_scanned = 0
+        for term in terms[:3]:
+            cursor = 0
+            for _ in range(3):
+                try:
+                    result = await client(functions.messages.SearchGlobalRequest(
+                        q=term, filter=types.InputMessagesFilterEmpty(),
+                        min_date=None, max_date=None, offset_rate=cursor,
+                        offset_peer=types.InputPeerEmpty(), offset_id=0, limit=100,
+                    ))
+                except FloodWaitError as exc:
+                    raise HTTPException(status_code=429, detail=f"Telegram demande d'attendre {exc.seconds} secondes.") from None
+                except Exception as exc:
+                    logger.warning("Telegram public authored search failed (%s)", type(exc).__name__)
+                    break
+                pages_scanned += 1
+                chats = {getattr(chat, "id", None): chat for chat in getattr(result, "chats", [])}
+                for message in getattr(result, "messages", []) or []:
+                    sender = getattr(message, "from_id", None) or getattr(message, "peer_id", None)
+                    if getattr(sender, "user_id", None) != target.id:
+                        continue
+                    peer = getattr(message, "peer_id", None)
+                    chat = chats.get(getattr(peer, "channel_id", None))
+                    source_username = getattr(chat, "username", None) if chat else None
+                    if not source_username:
+                        continue
+                    message_id = getattr(message, "id", None)
+                    published = getattr(message, "date", None)
+                    post_id = f"{source_username}:{message_id}"
+                    found[post_id] = {
+                        "id": post_id,
+                        "at": published.isoformat() if published else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        "excerpt": (getattr(message, "message", None) or "")[:4000],
+                        "url": f"https://t.me/{source_username}/{message_id}",
+                        "source_username": source_username,
+                        "source_title": getattr(chat, "title", None),
+                    }
+                next_rate = getattr(result, "next_rate", None)
+                if next_rate is None or not getattr(result, "messages", None):
+                    break
+                try:
+                    next_rate = int(next_rate)
+                except (TypeError, ValueError):
+                    break
+                if next_rate == cursor:
+                    break
+                cursor = next_rate
+        posts = sorted(found.values(), key=lambda item: item["at"])
+        return {"target_username": clean, "posts": posts, "count": len(posts), "pages_scanned": pages_scanned,
+                "search_terms": terms, "scope": "Public group messages where Telegram identifies the target user as sender."}
+    finally:
+        await client.disconnect()
+
+
 @app.get("/telegram/public-mentions/{username}")
 async def telegram_public_mentions(
     username: str,
