@@ -27,6 +27,21 @@ export interface ProfileChange {
   to: string | null;
 }
 
+export interface ProfileSnapshot {
+  id: string;
+  observedAt: string;
+  username: string;
+  displayName: string | null;
+  bio: string | null;
+  photoId: string | null;
+  verified: boolean;
+  scam: boolean;
+  fake: boolean;
+  bot: boolean;
+  deleted: boolean;
+  profileUrl: string;
+}
+
 export interface TimelineEvent {
   id: string;
   at: string; // date de l'événement
@@ -72,6 +87,9 @@ export interface TgAccount {
   posts: Post[];
   mentions: Mention[];
   profileChanges: ProfileChange[];
+  profileSnapshots: ProfileSnapshot[];
+  profileFlags: { verified: boolean; scam: boolean; fake: boolean; bot: boolean; deleted: boolean } | null;
+  photoId: string | null;
   timeline: TimelineEvent[];
   evidence: Evidence[];
   analysis: Analysis | null;
