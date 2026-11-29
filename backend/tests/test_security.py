@@ -134,3 +134,15 @@ def test_public_research_bundle_keeps_authored_and_mentions_separate(monkeypatch
     assert result["collection"]["coverage"]["mention_search"] == "capped"
     assert result["collection"]["coverage"]["complete_history_claimed"] is False
     assert result["collection"]["next_mentions_cursor"] == 100
+
+
+def test_public_message_author_attribution_never_guesses_unknown_sender():
+    target = SimpleNamespace(user_id=123)
+    other = SimpleNamespace(user_id=456)
+    channel = SimpleNamespace(channel_id=789)
+    unknown = SimpleNamespace()
+
+    assert api.public_message_author_attribution(SimpleNamespace(from_id=target), 123) == "target"
+    assert api.public_message_author_attribution(SimpleNamespace(from_id=other), 123) == "other"
+    assert api.public_message_author_attribution(SimpleNamespace(from_id=channel), 123) == "other"
+    assert api.public_message_author_attribution(SimpleNamespace(from_id=unknown), 123) == "unknown"
