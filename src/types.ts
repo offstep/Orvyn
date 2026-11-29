@@ -8,6 +8,9 @@ export interface Post {
   at: string; // ISO — date/heure observées
   excerpt: string;
   url: string | null;
+  views?: number;
+  forwards?: number;
+  hasMedia?: boolean;
 }
 
 export interface Mention {
