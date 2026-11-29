@@ -107,16 +107,19 @@ replace("src/components/AccountModals.tsx", 'toast(`@${username} ajouté — dos
 # Dossier gets a dedicated Messages tab.
 replace("src/investigation/Dossier.tsx",
         "import { AnalysisTab } from './tabs/AnalysisTab';",
-        "import { AnalysisTab } from './tabs/AnalysisTab';\nimport { MessagesTab } from './tabs/MessagesTab';")
+        "import { AnalysisTab } from './tabs/AnalysisTab';\nimport { MessagesTab } from './tabs/MessagesTab';
+import { RelationsTab } from './tabs/RelationsTab';")
 replace("src/investigation/Dossier.tsx",
         "  { id: 'signals', n: '02', label: 'Signaux et activité' },\n  { id: 'timeline', n: '03', label: 'Chronologie' },",
-        "  { id: 'signals', n: '02', label: 'Signaux et activité' },\n  { id: 'messages', n: '03', label: 'Messages' },\n  { id: 'timeline', n: '04', label: 'Chronologie' },")
+        "  { id: 'signals', n: '02', label: 'Signaux et activité' },\n  { id: 'messages', n: '03', label: 'Messages' },
+  { id: 'relations', n: '04', label: 'Relations publiques' },\n  { id: 'timeline', n: '05', label: 'Chronologie' },")
 replace("src/investigation/Dossier.tsx",
         "  { id: 'evidence', n: '04', label: 'Éléments de preuve' },\n  { id: 'analysis', n: '05', label: 'Analyse' },",
-        "  { id: 'evidence', n: '05', label: 'Éléments de preuve' },\n  { id: 'analysis', n: '06', label: 'Analyse' },")
+        "  { id: 'evidence', n: '06', label: 'Éléments de preuve' },\n  { id: 'analysis', n: '07', label: 'Analyse' },")
 replace("src/investigation/Dossier.tsx",
         "{tab === 'signals' && <SignalsTab account={account} />}\n              {tab === 'timeline' && <TimelineTab account={account} />}",
-        "{tab === 'signals' && <SignalsTab account={account} />}\n              {tab === 'messages' && <MessagesTab account={account} />}\n              {tab === 'timeline' && <TimelineTab account={account} />}")
+        "{tab === 'signals' && <SignalsTab account={account} />}\n              {tab === 'messages' && <MessagesTab account={account} />}
+              {tab === 'relations' && <RelationsTab account={account} />}\n              {tab === 'timeline' && <TimelineTab account={account} />}")
 replace("src/investigation/Dossier.tsx", 'Dossier d\'investigation', 'Dossier du compte')
 
 # Public collection now targets confirmed authorship of personal accounts, not channel/group preview.
@@ -127,7 +130,7 @@ export interface TelegramPublicCollection {
   source: "Telegram public indexed search";
   collectedAt: string;
   profile: { username: string; title: string | null; description: string | null };
-  posts: Array<{ id: string; url: string; excerpt: string; publishedAt: string | null }>;
+  posts: Array<{ id: string; url: string; excerpt: string; publishedAt: string | null; sourceUsername?: string | null; sourceTitle?: string | null }>;
   counts: { found: number; inserted: number };
   limitations: string[];
 }
@@ -141,7 +144,7 @@ export async function collectTelegramPublicChannel(_client: unknown, _accountId:
     posts: Array<{ id: string; date: string; excerpt: string; url: string; source_username?: string | null; source_title?: string | null }>;
     count: number;
     pages_scanned?: number;
-  }>('/telegram/public-authored/' + encodeURIComponent(clean));
+  }>('/telegram/public-authored-v2/' + encodeURIComponent(clean));
 
   return {
     ok: true,
@@ -153,6 +156,8 @@ export async function collectTelegramPublicChannel(_client: unknown, _accountId:
       url: p.url,
       excerpt: p.excerpt,
       publishedAt: p.date || null,
+      sourceUsername: p.source_username || null,
+      sourceTitle: p.source_title || null,
     })),
     counts: { found: data.count || 0, inserted: data.count || 0 },
     limitations: [
@@ -282,11 +287,11 @@ export function Overview({ go, openDossier, onConnect }: { go: (r: RouteId) => v
   };
 
   const observations = db.accounts.reduce((n, a) => n + a.posts.length + a.mentions.length + a.profileChanges.length, 0);
-  const messages = db.accounts.reduce((n, a) => n + a.posts.length, 0);
+  const messages = db.accounts.reduce((n, a) => n + (a.authoredPosts || []).length, 0);
   const alerts = db.log.filter((l) => l.kind === 'important' || l.kind === 'profil');
   const activity = db.log.slice(0, 5);
   const openFor = (l: LogEntry) => (l.accountId && db.accounts.some((a) => a.id === l.accountId) ? () => openDossier(l.accountId!) : undefined);
-  const recentMessages = db.accounts.flatMap((a) => a.posts.map((p) => ({ a, p }))).sort((x, y) => +new Date(y.p.at) - +new Date(x.p.at)).slice(0, 5);
+  const recentMessages = db.accounts.flatMap((a) => (a.authoredPosts || []).map((p) => ({ a, p }))).sort((x, y) => +new Date(y.p.at) - +new Date(x.p.at)).slice(0, 5);
   const followed = db.accounts.slice(0, 6);
 
   const hour = new Date().getHours();
@@ -454,7 +459,7 @@ import type { TgAccount } from '../../types';
 type MentionResult = { id: string; date: string; excerpt: string; url: string; source_username?: string | null; source_title?: string | null };
 
 export function MessagesTab({ account: a }: { account: TgAccount }) {
-  const { applyCollectedPosts } = useStore();
+  const { applyAuthoredPosts } = useStore();
   const [busy, setBusy] = useState(false);
   const [mentionBusy, setMentionBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -465,7 +470,7 @@ export function MessagesTab({ account: a }: { account: TgAccount }) {
     setBusy(true); setMessage(null); setError(null);
     try {
       const result = await collectTelegramPublicChannel(supabase, a.id, a.username);
-      applyCollectedPosts(a.id, result.posts.map((p) => ({ id: p.id, at: p.publishedAt || result.collectedAt, excerpt: p.excerpt, url: p.url })), result.profile);
+      applyAuthoredPosts(a.id, result.posts.map((p) => ({ id: p.id, at: p.publishedAt || result.collectedAt, excerpt: p.excerpt, url: p.url, sourceUsername: p.sourceUsername, sourceTitle: p.sourceTitle })));
       setMessage(result.counts.found + ' message(s) public(s) trouvé(s).');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'La collecte des messages a échoué.');
@@ -490,9 +495,9 @@ export function MessagesTab({ account: a }: { account: TgAccount }) {
         <button className="btn secondary" onClick={collectAuthored} disabled={busy}><LuRefreshCw size={15} className={busy ? 'spin' : ''} /> {busy ? 'Recherche…' : 'Actualiser les messages publics'}</button>
         {message && <p className="muted-text" role="status">{message}</p>}
         {error && <p className="auth-error" role="alert">{error}</p>}
-        {!a.posts.length ? <EmptyState icon={LuMessageSquare} title="Aucun message collecté" text="Lancez la recherche des messages publics de ce compte." /> : (
+        {!(a.authoredPosts || []).length ? <EmptyState icon={LuMessageSquare} title="Aucun message collecté" text="Lancez la recherche des messages publics de ce compte." /> : (
           <ul className="rows">
-            {[...a.posts].sort((x, y) => +new Date(y.at) - +new Date(x.at)).map((p) => (
+            {[...(a.authoredPosts || [])].sort((x, y) => +new Date(y.at) - +new Date(x.at)).map((p) => (
               <li key={p.id}>
                 <span className="mini-icon k-publication"><LuMessageSquare size={16} /></span>
                 <span className="rows-main"><strong>{p.excerpt}</strong><small>{formatDate(p.at, true)} · auteur confirmé</small></span>
@@ -525,3 +530,27 @@ export function MessagesTab({ account: a }: { account: TgAccount }) {
 p("src/investigation/tabs/MessagesTab.tsx").write_text(messages_tab)
 
 print("ORVYN personal-account/message patch applied")
+
+relations_tab = r'''import { LuNetwork, LuExternalLink, LuMessageSquare } from 'react-icons/lu';
+import { Section } from '../shared';
+import { EmptyState } from '../../components/ui';
+import { formatDate } from '../../lib';
+import type { TgAccount } from '../../types';
+
+export function RelationsTab({ account: a }: { account: TgAccount }) {
+  const posts = a.authoredPosts || [];
+  const sources = new Map<string, { username: string; title: string | null; count: number; latest: string; url: string | null }>();
+  for (const p of posts) { const username = p.sourceUsername || 'source-inconnue'; const old = sources.get(username); sources.set(username, { username, title: p.sourceTitle || old?.title || null, count: (old?.count || 0) + 1, latest: !old || new Date(p.at) > new Date(old.latest) ? p.at : old.latest, url: p.url }); }
+  const rows = [...sources.values()].sort((a,b) => b.count - a.count || +new Date(b.latest) - +new Date(a.latest));
+  return <>
+    <Section title="Relations publiques observées">
+      <p className="muted-text">Sources publiques dans lesquelles Telegram confirme que <strong>@{a.username}</strong> a publié. Aucun lien privé ou caché n'est inféré.</p>
+      {!rows.length ? <EmptyState icon={LuNetwork} title="Aucune relation publique observée" text="Collectez les messages publics du compte pour construire cette cartographie." /> : <ul className="rows">{rows.map((r) => <li key={r.username}><span className="mini-icon k-observation"><LuNetwork size={16} /></span><span className="rows-main"><strong>{r.title || '@' + r.username}</strong><small>@{r.username} · {r.count} publication(s) · dernière : {formatDate(r.latest, true)}</small></span>{r.url && <a href={r.url} target="_blank" rel="noreferrer" aria-label="Ouvrir la source"><LuExternalLink size={15} /></a>}</li>)}</ul>}
+    </Section>
+    <Section title="Synthèse">
+      <div className="panel"><div className="pad"><strong><LuMessageSquare size={15} /> {posts.length} publication(s) attribuée(s)</strong><p className="muted-text">Cette cartographie repose uniquement sur des publications publiques observables.</p></div></div>
+    </Section>
+  </>;
+}
+'''
+p('src/investigation/tabs/RelationsTab.tsx').write_text(relations_tab)
