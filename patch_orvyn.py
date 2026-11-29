@@ -112,7 +112,7 @@ if "import { MessagesTab }" not in dtext:
 if "id: 'relations'" not in dtext:
     dtext = dtext.replace("  { id: 'signals', n: '02', label: 'Signaux et activité' },", "  { id: 'signals', n: '02', label: 'Signaux et activité' },\n  { id: 'messages', n: '03', label: 'Messages' },\n  { id: 'relations', n: '04', label: 'Relations publiques' },", 1)
 if "tab === 'relations'" not in dtext:
-    dtext = dtext.replace("{tab === 'signals' && <SignalsTab account={account} />}", "{tab === 'signals' && <SignalsTab account={account} />}\\n              {tab === 'messages' && <MessagesTab account={account} />}\\n              {tab === 'relations' && <RelationsTab account={account} />}", 1)
+    dtext = dtext.replace("{tab === 'signals' && <SignalsTab account={account} />}", "{tab === 'signals' && <SignalsTab account={account} />}\n              {tab === 'messages' && <MessagesTab account={account} />}\n              {tab === 'relations' && <RelationsTab account={account} />}", 1)
 dossier.write_text(dtext)
 
 replace("src/investigation/Dossier.tsx", 'Dossier d\'investigation', 'Dossier du compte')
@@ -725,9 +725,9 @@ p('src/investigation/tabs/TimelineTab.tsx').write_text(timeline_tab)
 dossier = p('src/investigation/Dossier.tsx')
 dtext = dossier.read_text()
 if "import { TimelineTab }" not in dtext:
-    dtext = dtext.replace("import { RelationsTab } from './tabs/RelationsTab';", "import { RelationsTab } from './tabs/RelationsTab';\\nimport { TimelineTab } from './tabs/TimelineTab';", 1)
+    dtext = dtext.replace("import { RelationsTab } from './tabs/RelationsTab';", "import { RelationsTab } from './tabs/RelationsTab';\nimport { TimelineTab } from './tabs/TimelineTab';", 1)
 if "id: 'timeline'" not in dtext:
-    dtext = dtext.replace("{ id: 'relations', n: '04', label: 'Relations publiques' },", "{ id: 'relations', n: '04', label: 'Relations publiques' },\\n  { id: 'timeline', n: '05', label: 'Chronologie et preuves' },", 1)
+    dtext = dtext.replace("{ id: 'relations', n: '04', label: 'Relations publiques' },", "{ id: 'relations', n: '04', label: 'Relations publiques' },\n  { id: 'timeline', n: '05', label: 'Chronologie et preuves' },", 1)
 if "tab === 'timeline'" not in dtext:
-    dtext = dtext.replace("{tab === 'relations' && <RelationsTab account={account} />}", "{tab === 'relations' && <RelationsTab account={account} />}\\n              {tab === 'timeline' && <TimelineTab account={account} />}", 1)
+    dtext = dtext.replace("{tab === 'relations' && <RelationsTab account={account} />}", "{tab === 'relations' && <RelationsTab account={account} />}\n              {tab === 'timeline' && <TimelineTab account={account} />}", 1)
 dossier.write_text(dtext)
