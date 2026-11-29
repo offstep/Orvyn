@@ -77,3 +77,12 @@ L'écriture utilise la session Supabase de l'utilisateur et les politiques RLS e
 Les résultats d'index externes restent explicitement non vérifiés : un username identique n'établit pas une identité commune. Les messages Telegram attribués à la cible restent distincts des mentions publiées par des tiers. Les dates de publication et de collecte ne sont pas confondues.
 
 La consultation de l'historique persistant ne lance pas de collecte automatique. Les rafraîchissements restent déclenchés par l'utilisateur ; aucun traitement planifié ni collecte en arrière-plan n'est activé dans cette phase.
+
+
+## Phase 11 — Telegram Bot API
+
+ORVYN can connect one Telegram bot per authenticated ORVYN user through the official Bot API. The bot token is verified with `getMe`, encrypted at rest with the server-side Fernet key, stored in a user-specific file with restrictive permissions, and never returned to the browser. Disconnecting removes the encrypted token file.
+
+A bot is created by its owner through Telegram's official `@BotFather` flow; ORVYN does not impersonate BotFather or create bots through an unofficial mechanism. The initial management surface supports connection status, disconnection and sending a text message to a chat ID or public channel username. A recipient must start the bot first, and channel posting requires the bot to have the appropriate permissions. Incoming updates, webhook configuration, multi-bot support and automated alert rules are not yet implemented.
+
+Bot API tokens are credentials. They must not be entered in support chats, logs, public source code or client-side configuration. The owner should revoke a leaked token through BotFather immediately.
