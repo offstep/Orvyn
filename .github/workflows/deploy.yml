@@ -33,19 +33,12 @@ jobs:
           test -f "$RUNNER_TEMP/orvyn-beige/public/manifest.webmanifest"
           test -f "$RUNNER_TEMP/orvyn-beige/public/sw.js"
 
-      - name: Inspect uploaded frontend structure
+      - name: Inspect exact integration files
         working-directory: ${{ runner.temp }}/orvyn-beige
         run: |
-          echo '--- SOURCE FILES ---'
-          find src -type f | sort
-          echo '--- ENTRY POINTS ---'
-          grep -RIl --include='*.tsx' --include='*.ts' 'createRoot\|ReactDOM' src | head -20 || true
-          echo '--- RELEVANT FILE CONTENT ---'
-          for f in $(find src -type f \( -name '*.tsx' -o -name '*.ts' \) | sort); do
-            if grep -Eiq 'messages|groupes|groups|suivi|follow|dossier|account|compte' "$f"; then
-              echo "===== $f ====="
-              sed -n '1,260p' "$f"
-            fi
+          for f in src/shell/routes.ts src/shell/Shell.tsx src/screens/Accounts.tsx src/pages/Overview.tsx src/types.ts src/store/store.tsx src/investigation/Dossier.tsx src/main.tsx; do
+            echo "===== $f ====="
+            cat "$f"
           done
       - name: Setup Node.js
         uses: actions/setup-node@v4
