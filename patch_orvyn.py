@@ -76,8 +76,12 @@ replace("src/App.tsx",
         "import type { Group } from './services/telegram-api';\n",
         "")
 replace("src/App.tsx",
-        "  const [group, setGroup] = useState<Group | null>(null);\n",
-        "  const [group, setGroup] = useState<unknown>(null);\n")
+        "import { GroupSheet } from './components/GroupSheet';\n",
+        "")
+replace("src/App.tsx",
+        "      {group && <GroupSheet group={group} onClose={() => setGroup(null)} onOpenDossier={open} />}\n",
+        "")
+replace("src/App.tsx",
 # Keep old group state/imported sheet isolated for legacy code; no route exposes it.
 
 # Sidebar language.
