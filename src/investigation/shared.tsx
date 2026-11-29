@@ -46,7 +46,7 @@ export function NoData({ account, what }: { account: TgAccount; what: string }) 
       <LuInfo size={18} />
       <p>
         <strong>{what} : {UNAVAILABLE.toLowerCase()}.</strong>{' '}
-        Aucune publication publique n’a encore été observée pour ce dossier. Lancez l’actualisation ci-dessous pour interroger l’aperçu public Telegram.
+        Aucune collecte n’est connectée : ORVYN n’affiche que des données réellement observées. Vous pouvez compléter ce dossier manuellement.
       </p>
     </div>
   );

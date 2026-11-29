@@ -1,55 +1,11 @@
 import { createContext, useContext, useEffect, useState, type ReactNode, type MouseEventHandler } from 'react';
 import { createPortal } from 'react-dom';
-import { LuBell, LuUserRound, LuX, LuChevronRight, LuCheck, LuHouse, LuUsers, LuFolderOpen, LuScrollText } from 'react-icons/lu';
+import { LuX, LuChevronRight, LuCheck } from 'react-icons/lu';
 import type { IconType } from 'react-icons';
 import { initialOf } from '../lib';
 import type { TgAccount } from '../types';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
-
-/* ───────────── Header ───────────── */
-export function Header({ onBell, onUser, unread }: { onBell: () => void; onUser: () => void; unread: number }) {
-  return (
-    <header className="header">
-      <div className="header-inner">
-        <button className="round-btn" aria-label="Alertes" onClick={onBell}>
-          <LuBell size={22} />
-          {unread > 0 && <span className="dot-badge" />}
-        </button>
-        <div className="logo" aria-label="ORVYN">
-          ORVYN
-        </div>
-        <button className="round-btn" aria-label="Session" onClick={onUser}>
-          <LuUserRound size={22} />
-        </button>
-      </div>
-    </header>
-  );
-}
-
-/* ───────────── Navigation flottante (capsule) ───────────── */
-export type Screen = 'home' | 'accounts' | 'cases' | 'journal';
-const NAV: { id: Screen; label: string; Icon: IconType }[] = [
-  { id: 'home', label: 'Accueil', Icon: LuHouse },
-  { id: 'accounts', label: 'Comptes', Icon: LuUsers },
-  { id: 'cases', label: 'Dossiers', Icon: LuFolderOpen },
-  { id: 'journal', label: 'Journal', Icon: LuScrollText },
-];
-
-export function BottomNav({ screen, onChange }: { screen: Screen; onChange: (s: Screen) => void }) {
-  return (
-    <nav className="bottom-nav" aria-label="Navigation principale">
-      <div className="bottom-nav-capsule">
-        {NAV.map(({ id, label, Icon }) => (
-          <button key={id} className={cx('nav-item', screen === id && 'active')} onClick={() => onChange(id)} aria-current={screen === id ? 'page' : undefined}>
-            <Icon size={26} strokeWidth={1.7} />
-            <span>{label}</span>
-          </button>
-        ))}
-      </div>
-    </nav>
-  );
-}
 
 /* ───────────── Cartes ───────────── */
 export function StatCard({ icon: Icon, label, value, hint }: { icon: IconType; label: string; value: ReactNode; hint?: string }) {
@@ -156,7 +112,7 @@ export function Modal({
 }: {
   onClose: () => void;
   children: ReactNode;
-  variant?: 'center' | 'dossier';
+  variant?: 'center' | 'dossier' | 'drawer';
   label: string;
 }) {
   const [closing, setClosing] = useState(false);

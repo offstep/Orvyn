@@ -8,11 +8,12 @@ interface Store {
   db: Database;
   addAccount: (username: string) => TgAccount;
   removeAccount: (id: string) => void;
+  clearAll: () => void;
   markViewed: (id: string) => void;
   addEvidence: (id: string, e: Omit<Evidence, 'id' | 'collectedAt'>) => void;
   addTimelineEvent: (id: string, e: Pick<TimelineEvent, 'title' | 'detail' | 'at'>) => void;
   applyCollectedPosts: (id: string, posts: Array<{ id: string; at: string; excerpt: string; url: string | null }>, profile: { title: string | null; description: string | null }) => void;
-  refresh: () => Promise<void>;
+  applyProfileSnapshot: (id: string, profile: {id:string;username:string;display_name:string|null;bio:string|null;verified:boolean;scam:boolean;fake:boolean;bot:boolean;deleted:boolean;photo_available:boolean;observed_at:string;profile_url:string}) => void;
 }
 
 const empty: Database = { version: 1, counter: 0, accounts: [], log: [] };
@@ -24,20 +25,12 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
   const dbRef = useRef(db);
   dbRef.current = db;
 
-  const refresh = useCallback(async () => {
-    const loaded = await repository.load();
-    setDb(loaded);
-    setReady(true);
-  }, [repository]);
-
   useEffect(() => {
-    let active = true;
-    Promise.all([repository.load(), new Promise((r) => setTimeout(r, 350))]).then(([loaded]) => {
-      if (!active) return;
+    // Petit délai volontaire : laisse voir les skeleton loaders (le vrai backend sera asynchrone).
+    Promise.all([repository.load(), new Promise((r) => setTimeout(r, 650))]).then(([loaded]) => {
       setDb(loaded);
       setReady(true);
-    }).catch((error) => console.error('ORVYN data load failed:', error));
-    return () => { active = false; };
+    });
   }, [repository]);
 
   const commit = useCallback(
@@ -117,6 +110,8 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
     });
   };
 
+  const clearAll = useCallback(() => commit({ ...dbRef.current, counter: 0, accounts: [], log: [] }), [commit]);
+
   const markViewed = useCallback((id: string) => patch(id, (a) => ({ ...a, lastViewedAt: new Date().toISOString() })), [commit]);
 
   const addEvidence = useCallback(
@@ -161,9 +156,10 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
     [commit],
   );
 
+  const applyProfileSnapshot = useCallback((id:string,profile:{id:string;username:string;display_name:string|null;bio:string|null;verified:boolean;scam:boolean;fake:boolean;bot:boolean;deleted:boolean;photo_available:boolean;observed_at:string;profile_url:string})=>{const old=dbRef.current.accounts.find(a=>a.id===id);if(!old)return;const now=new Date().toISOString();const changes=[['Nom public',old.displayName,profile.display_name],['Biographie',old.bio,profile.bio]].filter((x:any)=>x[1]!==x[2]&&(x[1]!=null||x[2]!=null)).map((x:any)=>({id:uid('change'),at:now,field:x[0],from:x[1],to:x[2]}));patch(id,a=>({...a,telegramId:profile.id,displayName:profile.display_name,bio:profile.bio,links:[profile.profile_url],status:'en_cours',profileChanges:[...changes,...a.profileChanges],timeline:[{id:uid('t'),at:profile.observed_at,observedAt:now,title:'Profil public vérifié',detail:[profile.verified&&'Vérifié',profile.bot&&'Bot',profile.scam&&'Avertissement scam',profile.fake&&'Avertissement fake',profile.deleted&&'Compte supprimé'].filter(Boolean).join(' · ')||'Informations publiques du compte consultées.',source:'Telegram public profile'},...a.timeline]}),log(id,'profil','Profil public actualisé','Informations publiques de @'+profile.username+' vérifiées.','Telegram public profile'));},[commit]);
   const value = useMemo<Store>(
-    () => ({ ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts, refresh }),
-    [ready, db, addAccount, removeAccount, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts, refresh],
+    () => ({ ready, db, addAccount, removeAccount, clearAll, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts, applyProfileSnapshot }),
+    [ready, db, addAccount, removeAccount, clearAll, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts, applyProfileSnapshot],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

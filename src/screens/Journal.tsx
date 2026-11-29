@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { LuScrollText } from 'react-icons/lu';
 import { CardSkeleton, EmptyState, cx } from '../components/ui';
-import { LogRow } from './Dashboard';
+import { PageHeader } from '../shell/Shell';
+import { LogRow } from '../components/LogRow';
 import { useStore } from '../store/store';
 import type { LogKind } from '../types';
 
@@ -31,12 +32,7 @@ export function JournalScreen({ onOpen }: { onOpen: (id: string) => void }) {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Journal d'activité</h1>
-          <p>Observations, changements de profil public, publications et événements importants</p>
-        </div>
-      </div>
+      <PageHeader eyebrow="Analyse" title="Activité" subtitle="Observations, changements de profil public, publications et événements importants, avec leurs sources." />
       <div className="chips">
         {FILTERS.map((x) => (
           <button key={x.id} className={cx('chip', f === x.id && 'active')} onClick={() => setF(x.id)}>

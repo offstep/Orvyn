@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { LuPlus, LuSearch, LuTrash2, LuFolderOpen, LuUsers, LuX, LuSend } from 'react-icons/lu';
 import { Avatar, CardSkeleton, EmptyState, cx } from '../components/ui';
+import { PageHeader } from '../shell/Shell';
 import { useStore } from '../store/store';
 import { STATUS_LABEL, UNAVAILABLE, formatDate } from '../lib';
 import type { CaseStatus, TgAccount } from '../types';
@@ -30,17 +31,9 @@ export function AccountsScreen({ onAdd, onOpen, onDelete }: { onAdd: () => void;
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Comptes Telegram</h1>
-          <p>{db.accounts.length} compte(s) public(s) enregistré(s)</p>
-        </div>
-        <button className="btn primary" onClick={onAdd}>
-          <LuPlus size={20} /> Ajouter
-        </button>
-      </div>
+      <PageHeader eyebrow="Bibliothèque" title="Dossiers" subtitle={`${db.accounts.length} dossier(s) d’investigation sur des comptes publics`} actions={<button className="btn primary" onClick={onAdd}><LuPlus size={18} /> Nouveau dossier</button>} />
 
-      <div className="search card">
+      <div className="search-box block">
         <LuSearch size={20} />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher un compte…" aria-label="Rechercher" />
         {q && (
