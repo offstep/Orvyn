@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Database, Evidence, LogEntry, Post, TgAccount, TimelineEvent } from '../types';
+import type { Database, Evidence, LogEntry, Post, ProfileSnapshot, TgAccount, TimelineEvent } from '../types';
 import type { OrvynRepository } from '../services/repository';
 import { caseNumber, uid } from '../lib';
 
@@ -72,6 +72,9 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
         posts: [],
         mentions: [],
         profileChanges: [],
+        profileSnapshots: [],
+        profileFlags: null,
+        photoId: null,
         timeline: [{ id: uid('t'), at: now, observedAt: now, title: 'Compte enregistré dans ORVYN', detail: 'Aucune donnée collectée pour le moment.', source: 'Saisie analyste' }],
         evidence: [],
         analysis: null,
@@ -168,7 +171,58 @@ export function StoreProvider({ repository, children }: { repository: OrvynRepos
     [commit],
   );
 
-  const applyProfileSnapshot = useCallback((id:string,profile:{id:string;username:string;display_name:string|null;bio:string|null;verified:boolean;scam:boolean;fake:boolean;bot:boolean;deleted:boolean;photo_available:boolean;observed_at:string;profile_url:string})=>{const old=dbRef.current.accounts.find(a=>a.id===id);if(!old)return;const now=new Date().toISOString();const changes=[['Nom public',old.displayName,profile.display_name],['Biographie',old.bio,profile.bio]].filter((x:any)=>x[1]!==x[2]&&(x[1]!=null||x[2]!=null)).map((x:any)=>({id:uid('change'),at:now,field:x[0],from:x[1],to:x[2]}));patch(id,a=>({...a,telegramId:profile.id,displayName:profile.display_name,bio:profile.bio,links:[profile.profile_url],status:'en_cours',profileChanges:[...changes,...a.profileChanges],timeline:[{id:uid('t'),at:profile.observed_at,observedAt:now,title:'Profil public vérifié',detail:[profile.verified&&'Vérifié',profile.bot&&'Bot',profile.scam&&'Avertissement scam',profile.fake&&'Avertissement fake',profile.deleted&&'Compte supprimé'].filter(Boolean).join(' · ')||'Informations publiques du compte consultées.',source:'Telegram public profile'},...a.timeline]}),log(id,'profil','Profil public actualisé','Informations publiques de @'+profile.username+' vérifiées.','Telegram public profile'));},[commit]);
+  const applyProfileSnapshot = useCallback((id: string, profile: {
+    id: string; username: string; display_name: string | null; bio: string | null;
+    verified: boolean; scam: boolean; fake: boolean; bot: boolean; deleted: boolean;
+    photo_available: boolean; photo_id: string | null; observed_at: string; profile_url: string;
+  }) => {
+    const old = dbRef.current.accounts.find((account) => account.id === id);
+    if (!old) return;
+    const now = profile.observed_at || new Date().toISOString();
+    const nextFlags = { verified: profile.verified, scam: profile.scam, fake: profile.fake, bot: profile.bot, deleted: profile.deleted };
+    const values: Array<[string, string | null, string | null]> = [
+      ['Nom d’utilisateur', old.username, profile.username],
+      ['Nom public', old.displayName, profile.display_name],
+      ['Biographie', old.bio, profile.bio],
+      ['Photo de profil (identifiant public)', old.photoId, profile.photo_id],
+      ['Badge vérifié', old.profileFlags ? String(old.profileFlags.verified) : null, String(profile.verified)],
+      ['Avertissement scam', old.profileFlags ? String(old.profileFlags.scam) : null, String(profile.scam)],
+      ['Avertissement fake', old.profileFlags ? String(old.profileFlags.fake) : null, String(profile.fake)],
+      ['Compte bot', old.profileFlags ? String(old.profileFlags.bot) : null, String(profile.bot)],
+      ['Compte supprimé', old.profileFlags ? String(old.profileFlags.deleted) : null, String(profile.deleted)],
+    ];
+    const changes = values.filter(([_, from, to]) => from !== to && (from !== null || to !== null))
+      .map(([field, from, to]) => ({ id: uid('change'), at: now, field, from, to }));
+    const snapshot: ProfileSnapshot = {
+      id: uid('snapshot'), observedAt: now, username: profile.username,
+      displayName: profile.display_name, bio: profile.bio, photoId: profile.photo_id,
+      verified: profile.verified, scam: profile.scam, fake: profile.fake, bot: profile.bot,
+      deleted: profile.deleted, profileUrl: profile.profile_url,
+    };
+    const firstObservation = !old.profileSnapshots?.length;
+    const title = changes.length ? 'Changements du profil public détectés' : 'Profil public observé';
+    const detail = changes.length
+      ? changes.map((change) => change.field + ' : ' + (change.from ?? 'indisponible') + ' → ' + (change.to ?? 'indisponible')).join(' · ')
+      : 'Aucun changement détecté sur les champs publics suivis.';
+    patch(id, (account) => ({
+      ...account,
+      username: profile.username,
+      telegramId: profile.id,
+      displayName: profile.display_name,
+      bio: profile.bio,
+      photoId: profile.photo_id,
+      profileFlags: nextFlags,
+      links: [profile.profile_url],
+      status: 'en_cours',
+      profileChanges: [...changes, ...(account.profileChanges ?? [])],
+      profileSnapshots: [snapshot, ...(account.profileSnapshots ?? [])],
+      timeline: changes.length || firstObservation
+        ? [{ id: uid('t'), at: now, observedAt: now, title, detail, source: 'Telegram public profile' }, ...account.timeline]
+        : account.timeline,
+    }), changes.length || firstObservation
+      ? log(id, 'profil', title, detail, 'Telegram public profile')
+      : undefined);
+  }, [commit]);
   const value = useMemo<Store>(
     () => ({ ready, db, addAccount, removeAccount, clearAll, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts, applyProfileSnapshot }),
     [ready, db, addAccount, removeAccount, clearAll, markViewed, addEvidence, addTimelineEvent, applyCollectedPosts, applyProfileSnapshot],
