@@ -566,3 +566,34 @@ select { background: var(--panel-2); border: 1px solid var(--line-2); border-rad
 .messages-empty strong { font-size: 14px; }
 .messages-empty p, .messages-disclaimer { max-width: 390px; color: var(--text-3); font-size: 12px; line-height: 1.5; }
 .messages-disclaimer { margin-top: 14px; }
+
+/* ───── Espacement mobile et séparation des flux publics ───── */
+.message-switch { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:4px 0 18px; padding:5px; border:1px solid var(--line); border-radius:14px; background:var(--bg-2); }
+.message-switch button { min-width:0; display:flex; align-items:center; justify-content:center; gap:7px; padding:11px 8px; border-radius:10px; color:var(--text-2); font-size:12px; font-weight:650; line-height:1.3; }
+.message-switch button.active { color:var(--text); background:var(--panel-3); box-shadow:inset 0 0 0 1px var(--line-2); }
+.message-switch button span { color:var(--text-3); font-size:11px; }
+@media (max-width: 640px) {
+  .modal-dossier { width:100vw !important; max-width:none !important; height:100dvh !important; max-height:none !important; min-height:0 !important; margin:0 !important; border-radius:0 !important; }
+  .dossier, .dossier-inner { min-height:0; border-radius:0 !important; }
+  .dossier-bar { padding:12px 13px; gap:8px; }
+  .dossier-bar-id { gap:8px; }
+  .dossier-bar-id strong { font-size:14px; }
+  .tabs { gap:6px; padding:10px 12px; }
+  .tab-content { padding:18px 15px 28px !important; }
+  .tab-content > * + * { margin-top:18px; }
+  .tab-content .section { padding:17px !important; margin-bottom:16px; border-radius:16px; }
+  .messages-intro { padding:14px; margin:0 0 17px; gap:12px; }
+  .messages-actions { display:grid; grid-template-columns:1fr; gap:9px; }
+  .messages-actions .btn { width:100%; justify-content:center; min-height:44px; white-space:normal; }
+  .message-switch { grid-template-columns:1fr; gap:5px; margin-bottom:18px; }
+  .message-switch button { justify-content:flex-start; min-height:44px; padding:12px; font-size:13px; }
+  .messages-search { height:46px; margin:18px 0; }
+  .messages-feed { gap:15px; }
+  .public-message { padding:15px; border-radius:15px; }
+  .public-message-head { align-items:flex-start; flex-wrap:wrap; gap:8px; }
+  .public-message-head > div { flex:1 1 calc(100% - 48px); }
+  .public-tag { margin-left:38px; }
+  .public-message-text { margin:15px 0 !important; line-height:1.7; }
+  .public-message-foot { align-items:flex-start; flex-direction:column; gap:10px; padding-top:12px; }
+  .messages-empty { padding:30px 18px; gap:12px; }
+}
