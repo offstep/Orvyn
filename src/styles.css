@@ -597,3 +597,23 @@ select { background: var(--panel-2); border: 1px solid var(--line-2); border-rad
   .public-message-foot { align-items:flex-start; flex-direction:column; gap:10px; padding-top:12px; }
   .messages-empty { padding:30px 18px; gap:12px; }
 }
+
+
+/* ───── Filtres précis des messages ───── */
+.messages-filter-panel { display:grid; gap:9px; margin:14px 0 16px; padding:11px; border:1px solid var(--line); border-radius:15px; background:var(--bg-2); }
+.messages-filter-panel .messages-search { margin:0; background:var(--panel); }
+.messages-filter-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.messages-filter-control, .messages-date { min-width:0; min-height:37px; display:inline-flex; align-items:center; gap:7px; padding:0 9px; border:1px solid var(--line-2); border-radius:10px; background:var(--panel); color:var(--text-3); }
+.messages-filter-control select, .messages-date input { min-width:0; max-width:100%; border:0; outline:0; background:transparent; color:var(--text); font-size:12px; }
+.messages-date { gap:6px; }
+.messages-date span { color:var(--text-3); font-size:11px; }
+.messages-date input { width:125px; color-scheme:dark; }
+.messages-reset { height:37px; margin-left:auto; }
+@media (max-width:640px) {
+  .messages-filter-panel { padding:10px; }
+  .messages-filter-row { display:grid; grid-template-columns:1fr 1fr; }
+  .messages-filter-control, .messages-date { width:100%; min-height:42px; }
+  .messages-filter-control select { width:100%; }
+  .messages-date input { width:100%; }
+  .messages-reset { width:100%; margin:0; grid-column:1 / -1; }
+}
