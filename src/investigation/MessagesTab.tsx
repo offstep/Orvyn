@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { LuSearch, LuExternalLink, LuMessageSquareText, LuCalendarDays, LuPenLine, LuAtSign } from 'react-icons/lu';
+import { LuSearch, LuExternalLink, LuMessageSquareText, LuCalendarDays, LuPenLine, LuAtSign, LuArrowDownWideNarrow, LuFilter, LuRotateCcw } from 'react-icons/lu';
 import { Section } from './shared';
 import { formatDate } from '../lib';
 import { api } from '../services/telegram-api';
@@ -7,10 +7,16 @@ import { useStore } from '../store/store';
 import type { TgAccount, Post } from '../types';
 
 type FeedMode = 'authored' | 'mentions';
+type AuthorFilter = 'all' | 'target' | 'other' | 'unknown';
+type SortOrder = 'newest' | 'oldest';
 
 export function MessagesTab({ account }: { account: TgAccount }) {
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<FeedMode>('authored');
+  const [authorFilter, setAuthorFilter] = useState<AuthorFilter>('all');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const { applyCollectedPosts, applyAuthoredPosts, applyProfileSnapshot } = useStore();
   const [collecting, setCollecting] = useState(false);
   const [collectError, setCollectError] = useState<string | null>(null);
@@ -18,6 +24,7 @@ export function MessagesTab({ account }: { account: TgAccount }) {
   const [nextOffsetRate, setNextOffsetRate] = useState<number | null>(null);
   const [indexResults, setIndexResults] = useState<any | null>(null);
   const [indexing, setIndexing] = useState(false);
+
   const searchExternalIndexes = async () => {
     setIndexing(true); setCollectError(null); setIndexResults(null);
     try {
@@ -27,6 +34,7 @@ export function MessagesTab({ account }: { account: TgAccount }) {
       setCollectError(error instanceof Error ? error.message : 'La recherche dans les index externes a échoué.');
     } finally { setIndexing(false); }
   };
+
   const collectDeepResearch = async () => {
     setCollecting(true); setCollectError(null); setCollectInfo(null); setNextOffsetRate(null);
     try {
@@ -40,6 +48,7 @@ export function MessagesTab({ account }: { account: TgAccount }) {
     } catch (error) { setCollectError(error instanceof Error ? error.message : 'La collecte approfondie a échoué.'); }
     finally { setCollecting(false); }
   };
+
   const collectMentions = async (cursor: number | null = null) => {
     setCollecting(true); setCollectError(null); setCollectInfo(null);
     try {
@@ -51,6 +60,7 @@ export function MessagesTab({ account }: { account: TgAccount }) {
     } catch (error) { setCollectError(error instanceof Error ? error.message : 'La collecte a échoué.'); }
     finally { setCollecting(false); }
   };
+
   const collectAuthored = async () => {
     setCollecting(true); setCollectError(null); setCollectInfo(null);
     try {
@@ -60,18 +70,40 @@ export function MessagesTab({ account }: { account: TgAccount }) {
     } catch (error) { setCollectError(error instanceof Error ? error.message : 'La recherche a échoué.'); }
     finally { setCollecting(false); }
   };
+
   const activePosts = mode === 'authored' ? (account.authoredPosts ?? []) : (account.posts ?? []);
   const messages = useMemo(() => {
     const q = query.trim().toLocaleLowerCase();
-    return [...activePosts].filter((post) => !q || post.excerpt.toLocaleLowerCase().includes(q))
-      .sort((a,b)=>new Date(a.at).getTime()-new Date(b.at).getTime());
-  }, [activePosts, query]);
-  return <Section title="Publications Telegram" aside={<span className="messages-count">{activePosts.length} enregistrée(s)</span>}>
+    const start = fromDate ? new Date(fromDate + 'T00:00:00').getTime() : Number.NEGATIVE_INFINITY;
+    const end = toDate ? new Date(toDate + 'T23:59:59.999').getTime() : Number.POSITIVE_INFINITY;
+    return [...activePosts]
+      .filter((post) => {
+        const at = new Date(post.at).getTime();
+        const author = (post.authorUsername || '').toLocaleLowerCase();
+        const channel = (post.sourceTitle || post.sourceUsername || '').toLocaleLowerCase();
+        const haystack = [post.excerpt, author, channel, post.at].join(' ').toLocaleLowerCase();
+        const authorMatches = mode === 'authored' || authorFilter === 'all' ||
+          (authorFilter === 'target' && post.authorAttribution === 'target') ||
+          (authorFilter === 'other' && post.authorAttribution === 'other') ||
+          (authorFilter === 'unknown' && (!post.authorAttribution || post.authorAttribution === 'unknown'));
+        return (!q || haystack.includes(q)) && authorMatches && at >= start && at <= end;
+      })
+      .sort((a, b) => sortOrder === 'newest'
+        ? new Date(b.at).getTime() - new Date(a.at).getTime()
+        : new Date(a.at).getTime() - new Date(b.at).getTime());
+  }, [activePosts, query, mode, authorFilter, fromDate, toDate, sortOrder]);
+
+  const resetFilters = () => { setQuery(''); setAuthorFilter('all'); setFromDate(''); setToDate(''); setSortOrder('newest'); };
+  const hasFilters = !!query || authorFilter !== 'all' || !!fromDate || !!toDate || sortOrder !== 'newest';
+
+  return <Section title="Publications Telegram" aside={<span className="messages-count">{messages.length} / {activePosts.length} affichée(s)</span>}>
     <div className="message-switch" role="tablist" aria-label="Type de publication">
-      <button role="tab" aria-selected={mode==='authored'} className={mode==='authored'?'active':''} onClick={()=>{setMode('authored');setQuery('');setCollectError(null);setCollectInfo(null);}}><LuPenLine size={15}/> Messages du compte <span>{account.authoredPosts?.length ?? 0}</span></button>
-      <button role="tab" aria-selected={mode==='mentions'} className={mode==='mentions'?'active':''} onClick={()=>{setMode('mentions');setQuery('');setCollectError(null);setCollectInfo(null);}}><LuAtSign size={15}/> Mentions publiques <span>{account.posts?.length ?? 0}</span></button>
+      <button role="tab" aria-selected={mode==='authored'} className={mode==='authored'?'active':''} onClick={()=>{setMode('authored');setQuery('');setAuthorFilter('all');setCollectError(null);setCollectInfo(null);}}><LuPenLine size={15}/> Messages du compte <span>{account.authoredPosts?.length ?? 0}</span></button>
+      <button role="tab" aria-selected={mode==='mentions'} className={mode==='mentions'?'active':''} onClick={()=>{setMode('mentions');setQuery('');setAuthorFilter('all');setCollectError(null);setCollectInfo(null);}}><LuAtSign size={15}/> Mentions publiques <span>{account.posts?.length ?? 0}</span></button>
     </div>
-    <div className="messages-intro"><div className="messages-avatar">{(account.displayName || account.username).slice(0,1).toUpperCase()}</div><div><strong>@{account.username}</strong><small>{mode==='authored'?'Messages de groupes publics attribués à cet utilisateur par Telegram.':'Publications publiques mentionnant ce username ; l’auteur est vérifié séparément.'}</small></div></div>
+
+    <div className="messages-intro"><div className="messages-avatar">{(account.displayName || account.username).slice(0,1).toUpperCase()}</div><div><strong>@{account.username}</strong><small>{mode==='authored'?'Messages publics attribués à ce compte par la source.':'Publications publiques mentionnant ce username ; l’auteur est vérifié séparément.'}</small></div></div>
+
     <div className="messages-actions">
       <button className="btn primary" onClick={() => void collectDeepResearch()} disabled={collecting}>{collecting ? "Collecte en cours…" : "Lancer la collecte approfondie"}</button>
       <button className="btn secondary" onClick={() => void searchExternalIndexes()} disabled={indexing}>{indexing ? "Exploration des index…" : "Explorer les index externes"}</button>
@@ -90,13 +122,25 @@ export function MessagesTab({ account }: { account: TgAccount }) {
       {indexResults.results.length === 0 && <p className="muted-text">Aucun résultat externe retourné par les fournisseurs disponibles.</p>}
     </div>}
     {collectError && <p className="form-error" role="alert">{collectError}</p>}
-    {mode==='authored' && <p className="messages-disclaimer">Recherche limitée aux messages publics indexés où Telegram confirme ce compte comme auteur. Elle ne garantit pas un historique exhaustif de tous les groupes.</p>}
-    <label className="messages-search"><LuSearch size={17}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Rechercher dans les publications…"/></label>
-    {messages.length===0 ? <div className="messages-empty"><span><LuMessageSquareText size={24}/></span><strong>{activePosts.length===0?'Aucune publication enregistrée':'Aucun résultat'}</strong><p>{activePosts.length===0?(mode==='authored'?'Lance une recherche pour trouver les messages publics dont Telegram confirme que ce compte est l’auteur.':'Lance une recherche pour trouver les publications publiques qui mentionnent ce compte.'):'Essaie avec un autre mot-clé.'}</p></div> :
+    {mode==='authored' && <p className="messages-disclaimer">Recherche limitée aux messages publics indexés où la source attribue ce compte comme auteur. Elle ne garantit pas un historique exhaustif de tous les groupes.</p>}
+
+    <div className="messages-filter-panel">
+      <label className="messages-search"><LuSearch size={17}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Texte, auteur, canal ou date…" aria-label="Rechercher dans les messages"/></label>
+      <div className="messages-filter-row">
+        {mode === 'mentions' && <label className="messages-filter-control"><LuFilter size={14}/><select value={authorFilter} onChange={e=>setAuthorFilter(e.target.value as AuthorFilter)} aria-label="Filtrer par auteur"><option value="all">Tous les auteurs</option><option value="target">Écrit par la cible</option><option value="other">Autre auteur</option><option value="unknown">Auteur inconnu</option></select></label>}
+        <label className="messages-filter-control"><LuArrowDownWideNarrow size={14}/><select value={sortOrder} onChange={e=>setSortOrder(e.target.value as SortOrder)} aria-label="Ordre chronologique"><option value="newest">Plus récents d'abord</option><option value="oldest">Plus anciens d'abord</option></select></label>
+        <label className="messages-date"><span>Du</span><input type="date" value={fromDate} max={toDate || undefined} onChange={e=>setFromDate(e.target.value)} aria-label="Date de début"/></label>
+        <label className="messages-date"><span>Au</span><input type="date" value={toDate} min={fromDate || undefined} onChange={e=>setToDate(e.target.value)} aria-label="Date de fin"/></label>
+        {hasFilters && <button className="btn ghost small messages-reset" onClick={resetFilters}><LuRotateCcw size={14}/> Réinitialiser</button>}
+      </div>
+    </div>
+
+    {messages.length===0 ? <div className="messages-empty"><span><LuMessageSquareText size={24}/></span><strong>{activePosts.length===0?'Aucune publication enregistrée':'Aucun résultat'}</strong><p>{activePosts.length===0?(mode==='authored'?'Lance une recherche pour trouver les messages publics attribués à ce compte.':'Lance une recherche pour trouver les publications publiques qui mentionnent ce compte.'):'Modifie les filtres ou élargis la période.'}</p></div> :
       <div className="messages-feed">{messages.map(post=><article className="public-message" key={post.id}>
-        <div className="public-message-head"><span className="messages-avatar small">{(post.sourceTitle||post.sourceUsername||account.username).slice(0,1).toUpperCase()}</span><div><strong>{post.sourceTitle||(post.sourceUsername?`@${post.sourceUsername}`:'Espace public')}</strong><small>{post.sourceUsername?`@${post.sourceUsername} · `:''}<LuCalendarDays size={12}/>{formatDate(post.at,true)}</small></div><span className="public-tag">{mode==='authored'?'AUTEUR CONFIRMÉ':post.authorAttribution==='target'?'ÉCRIT PAR LA CIBLE':post.authorAttribution==='other'?'AUTRE AUTEUR':'AUTEUR INCONNU'}</span></div>
-        <p className="public-message-text">{post.excerpt}</p><div className="public-message-foot"><span>{mode==='authored'?'Publié par le compte cible':post.authorAttribution==='target'?'Auteur : compte cible':post.authorAttribution==='other'?(post.authorUsername?'Auteur public : @'+post.authorUsername:'Auteur distinct de la cible'):'Auteur non identifié'}</span>{post.url&&<a href={post.url} target="_blank" rel="noreferrer">Voir la source <LuExternalLink size={13}/></a>}</div>
+        <div className="public-message-head"><span className="messages-avatar small">{(post.sourceTitle||post.sourceUsername||account.username).slice(0,1).toUpperCase()}</span><div><strong>{post.sourceTitle||(post.sourceUsername?`@${post.sourceUsername}`:'Espace public')}</strong><small>{post.sourceUsername?`@${post.sourceUsername} · `:''}<LuCalendarDays size={12}/>{formatDate(post.at,true)}</small></div><span className="public-tag">{mode==='authored'?'AUTEUR ATTRIBUÉ':post.authorAttribution==='target'?'ÉCRIT PAR LA CIBLE':post.authorAttribution==='other'?'AUTRE AUTEUR':'AUTEUR INCONNU'}</span></div>
+        <p className="public-message-text">{post.excerpt}</p>
+        <div className="public-message-foot"><span>{mode==='authored'?'Publication attribuée au compte cible':post.authorAttribution==='target'?'Auteur : compte cible':post.authorAttribution==='other'?(post.authorUsername?'Auteur public : @'+post.authorUsername:'Auteur distinct de la cible'):'Auteur non identifié'}</span>{post.url&&<a href={post.url} target="_blank" rel="noreferrer">Ouvrir le message original <LuExternalLink size={13}/></a>}</div>
       </article>)}</div>}
-    {mode==='mentions' && <p className="messages-disclaimer">Les résultats de cette recherche mentionnent le username cible. ORVYN distingue les publications attribuées à la cible, à un autre auteur et celles dont l’auteur ne peut pas être vérifié.</p>}
+    {mode==='mentions' && <p className="messages-disclaimer">Les résultats mentionnent le username cible. ORVYN distingue les publications attribuées à la cible, à un autre auteur et celles dont l’auteur ne peut pas être vérifié.</p>}
   </Section>;
 }
