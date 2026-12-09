@@ -16,7 +16,7 @@ import { HelpPage } from './pages/Help';
 import { ConnectPage } from './pages/ConnectPage';
 import { SearchScreen } from './screens/Search';
 import { AccountsScreen } from './screens/Accounts';
-import { JournalScreen } from './screens/Journal';
+import { JournalScreen } from './screens/Journal';\nimport { ResourcesPage } from './pages/Resources';
 import { Dossier } from './investigation/Dossier';
 import { useStore } from './store/store';
 import { useTelegram } from './telegram/TelegramContext';
@@ -76,7 +76,7 @@ function Workspace() {
           {route === 'accounts' && <AccountsScreen onAdd={() => setAdding(true)} onOpen={open} onDelete={setDeleting} />}
           {route === 'explore' && <ExplorePage go={go} openDossier={open} />}
           {route === 'search' && <SearchScreen />}
-          {route === 'activity' && <JournalScreen onOpen={open} />}
+          {route === 'activity' && <JournalScreen onOpen={open} />}\n          {route === 'resources' && <ResourcesPage />}
           {route === 'analyses' && <ComingSoon eyebrow="Analyse" title="Analyses" subtitle="Interpréter les informations publiques disponibles, avec un niveau de confiance explicite." Icon={LuChartColumn} items={['Synthèses par groupe et par collection', 'Comparaison de statistiques agrégées', 'Niveaux de confiance et sources citées']} note="En attendant, chaque dossier contient déjà un onglet « 05 Analyse »." />}
           {route === 'trends' && <ComingSoon eyebrow="Analyse" title="Tendances" subtitle="Voir comment l’activité publique évolue dans le temps." Icon={LuTrendingUp} items={['Évolution du rythme de publication', 'Sujets et liens les plus cités publiquement', 'Périodes d’activité et de silence observées']} />}
           {route === 'history' && <ComingSoon eyebrow="Analyse" title="Historique" subtitle="Retrouver vos recherches, consultations et exports passés." Icon={LuHistory} items={['Journal de vos consultations', 'Historique des collectes publiques', 'Exports et rapports générés']} note="Le journal des observations est déjà disponible dans « Activité »." />}
