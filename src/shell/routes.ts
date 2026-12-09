@@ -1,14 +1,14 @@
 import {useCallback,useEffect,useState} from 'react';
 import type {IconType} from 'react-icons';
 import {LuLayoutDashboard,LuUserRound,LuCompass,LuSearch,LuActivity,LuChartColumn,LuTrendingUp,LuHistory,LuSettings,LuLifeBuoy} from 'react-icons/lu';
-export type RouteId='overview'|'accounts'|'explore'|'search'|'activity'|'analyses'|'trends'|'history'|'account'|'settings'|'help';
+export type RouteId='overview'|'accounts'|'explore'|'search'|'activity'|'resources'|'analyses'|'trends'|'history'|'account'|'settings'|'help';
 export interface RouteDef{id:RouteId;path:string;label:string;Icon:IconType;section:string;soon?:boolean}
 export const ROUTES:RouteDef[]=[
 {id:'overview',path:'/',label:'Vue d’ensemble',Icon:LuLayoutDashboard,section:'Espace'},
 {id:'accounts',path:'/comptes',label:'Comptes suivis',Icon:LuUserRound,section:'Espace'},
 {id:'explore',path:'/explorer',label:'Explorer',Icon:LuCompass,section:'Espace'},
 {id:'search',path:'/recherche',label:'Recherche',Icon:LuSearch,section:'Espace'},
-{id:'activity',path:'/activite',label:'Chronologie',Icon:LuActivity,section:'Analyse'},
+{id:'activity',path:'/activite',label:'Chronologie',Icon:LuActivity,section:'Analyse'},\n{id:'resources',path:'/ressources',label:'Ressources',Icon:LuFolderOpen,section:'Bibliothèque'},
 {id:'analyses',path:'/analyses',label:'Analyses',Icon:LuChartColumn,section:'Analyse',soon:true},
 {id:'trends',path:'/tendances',label:'Tendances',Icon:LuTrendingUp,section:'Analyse',soon:true},
 {id:'history',path:'/historique',label:'Historique',Icon:LuHistory,section:'Analyse',soon:true},
