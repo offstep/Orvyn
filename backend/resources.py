@@ -108,15 +108,6 @@ def _load_json_file(path: Path) -> Any:
         return json.load(handle)
 
 
-@router.post("", status_code=201)
-async def upload_resource(
-    file: UploadFile = File(...),
-    user_id: str = Depends(lambda: None),
-):
-    # Dependency is replaced by build_router to bind the verified Supabase identity.
-    raise HTTPException(status_code=500, detail="Configuration des ressources indisponible.")
-
-
 def build_router(current_user, data_dir: Path) -> APIRouter:
     async def upload(
         file: UploadFile = File(...),
