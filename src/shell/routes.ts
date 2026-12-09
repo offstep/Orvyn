@@ -16,6 +16,6 @@ export const ROUTES:RouteDef[]=[
 {id:'account',path:'/compte',label:'Mon compte',Icon:LuUserRound,section:'Compte'},
 {id:'settings',path:'/parametres',label:'Paramètres',Icon:LuSettings,section:'Compte'},
 {id:'help',path:'/aide',label:'Aide et assistance',Icon:LuLifeBuoy,section:'Compte'}];
-export const MOBILE_TABS:RouteId[]=['overview','accounts','explore','resources','activity'];
+export const MOBILE_TABS:RouteId[]=['overview','accounts','explore','activity'];
 const byPath=(h:string):RouteId=>{const m=/^#(\/[a-z-]*)$/.exec(h);return ROUTES.find(r=>r.path===(m?m[1]:'/'))?.id??'overview'};
 export function useRoute(){const[route,setRoute]=useState<RouteId>(()=>byPath(window.location.hash));useEffect(()=>{const on=()=>setRoute(byPath(window.location.hash));window.addEventListener('hashchange',on);return()=>window.removeEventListener('hashchange',on)},[]);const go=useCallback((id:RouteId)=>{const d=ROUTES.find(r=>r.id===id)!;if(window.location.hash!=='#'+d.path)window.location.hash=d.path;else setRoute(id);window.scrollTo({top:0})},[]);return[route,go] as const}
