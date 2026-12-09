@@ -973,3 +973,11 @@ if __package__:
 else:  # Running as `uvicorn main:app` from the backend directory.
     from telegram_bots import build_router as build_telegram_bot_router
 app.include_router(build_telegram_bot_router(current_user, fernet, DATA_DIR))
+
+
+# Private user-owned Telegram export resources (original files + SQLite index).
+try:
+    from .resources import build_router as build_resources_router
+except ImportError:
+    from resources import build_router as build_resources_router
+app.include_router(build_resources_router(current_user, DATA_DIR))
