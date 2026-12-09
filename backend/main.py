@@ -67,6 +67,8 @@ _rate_limits = {
     "/telegram/public-accounts/": (30, 60),
     "/telegram/public-research/": (10, 60),
     "/telegram/public-index/": (8, 60),
+    "/telegram/groups": (20, 60),
+    "/telegram/groups/": (30, 60),
     "/telegram/bot/": (20, 60),
 }
 
@@ -462,6 +464,87 @@ async def telegram_me(user_id: str = Depends(current_user)):
             "last_name": getattr(me, "last_name", None),
             "verified": bool(getattr(me, "verified", False)),
         }
+    finally:
+        await client.disconnect()
+
+
+@app.get("/telegram/groups")
+async def telegram_groups(user_id: str = Depends(current_user)):
+    """List only groups/channels present in the authenticated account's Telegram dialogs."""
+    client = await authorized_client(user_id)
+    groups = []
+    try:
+        async for dialog in client.iter_dialogs(limit=500):
+            entity = dialog.entity
+            if isinstance(entity, types.Chat):
+                kind = "group"
+            elif isinstance(entity, types.Channel) and (getattr(entity, "megagroup", False) or getattr(entity, "broadcast", False)):
+                kind = "group" if getattr(entity, "megagroup", False) else "channel"
+            else:
+                continue
+            groups.append({
+                "id": str(dialog.id),
+                "title": str(dialog.title or "Groupe sans nom")[:300],
+                "username": getattr(entity, "username", None),
+                "kind": kind,
+                "participants_count": getattr(entity, "participants_count", None),
+                "unread_count": int(getattr(dialog, "unread_count", 0) or 0),
+            })
+        groups.sort(key=lambda item: (item["kind"] != "group", item["title"].casefold()))
+        return {"groups": groups, "count": len(groups)}
+    except FloodWaitError as exc:
+        raise HTTPException(status_code=429, detail=f"Telegram demande d'attendre {exc.seconds} secondes.") from None
+    finally:
+        await client.disconnect()
+
+
+@app.get("/telegram/groups/{group_id}/messages")
+async def telegram_group_messages(
+    group_id: int,
+    q: str = "",
+    limit: int = 50,
+    user_id: str = Depends(current_user),
+):
+    """Search messages only after confirming the chat is in this user's own dialog list."""
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=422, detail="La limite doit être comprise entre 1 et 100.")
+    query = q.strip()[:200]
+    client = await authorized_client(user_id)
+    try:
+        target = None
+        async for dialog in client.iter_dialogs(limit=500):
+            if dialog.id == group_id and (
+                isinstance(dialog.entity, types.Chat)
+                or (isinstance(dialog.entity, types.Channel) and (
+                    getattr(dialog.entity, "megagroup", False) or getattr(dialog.entity, "broadcast", False)
+                ))
+            ):
+                target = dialog.entity
+                break
+        if target is None:
+            raise HTTPException(status_code=404, detail="Ce groupe ou cette chaîne n'est pas accessible depuis le compte Telegram connecté.")
+        messages = []
+        async for message in client.iter_messages(target, search=query or None, limit=limit):
+            text_value = (getattr(message, "message", None) or "").strip()
+            if not text_value:
+                continue
+            sender = getattr(message, "sender", None)
+            sender_name = None
+            if sender is not None:
+                sender_name = " ".join(part for part in [
+                    getattr(sender, "first_name", None),
+                    getattr(sender, "last_name", None),
+                ] if part) or getattr(sender, "title", None) or getattr(sender, "username", None)
+            messages.append({
+                "id": str(message.id),
+                "date": message.date.isoformat() if getattr(message, "date", None) else None,
+                "text": text_value[:12000],
+                "sender_id": str(getattr(message, "sender_id", "") or "") or None,
+                "sender": str(sender_name)[:200] if sender_name else None,
+            })
+        return {"group_id": str(group_id), "query": query, "messages": messages, "count": len(messages)}
+    except FloodWaitError as exc:
+        raise HTTPException(status_code=429, detail=f"Telegram demande d'attendre {exc.seconds} secondes.") from None
     finally:
         await client.disconnect()
 
