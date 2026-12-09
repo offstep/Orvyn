@@ -71,7 +71,7 @@ function Workspace() {
     <div className="workspace">
       <Sidebar route={route} onGo={go} onTelegram={() => (route === 'account' ? connect() : go('account'))} />
       <div className="main-col">
-        <Topbar title={title} unread={alerts.length} onMenu={() => setPanel('menu')} onBell={() => setPanel('alerts')} onTelegram={() => go('account')} />
+        <Topbar title={title} unread={alerts.length} onMenu={() => setPanel('menu')} onBell={() => setPanel('alerts')} onTelegram={() => go('account')} onResources={() => go('resources')} />
         <main className="page" key={route}>
           {route === 'overview' && <Overview go={go} openDossier={open} />}
           {route === 'accounts' && <AccountsScreen onAdd={() => setAdding(true)} onOpen={open} onDelete={setDeleting} />}
