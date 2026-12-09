@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ChangeEvent } from 'react';
-import { LuUploadCloud, LuFileJson, LuSearch, LuTrash2, LuRefreshCw, LuMessageSquare, LuHardDrive, LuShieldCheck } from 'react-icons/lu';
+import { LuUpload, LuFileJson, LuSearch, LuTrash2, LuRefreshCw, LuMessageSquare, LuHardDrive, LuShieldCheck } from 'react-icons/lu';
 import { PageHeader } from '../shell/Shell';
 import { API_URL } from '../services/telegram-api';
 import { supabase } from '../lib/supabase';
@@ -73,7 +73,7 @@ export function ResourcesPage() {
   const active = items.find((r) => r.id === selected);
   return <div className="resources-page">
     <PageHeader eyebrow="Bibliothèque privée" title="Ressources" subtitle="Importe tes exports Telegram pour les rechercher et les analyser sans les renvoyer à chaque enquête."
-      actions={<label className="btn primary resource-upload"><LuUploadCloud size={17}/> Importer un export<input type="file" accept=".json,.zip,application/json,application/zip" onChange={upload} disabled={busy}/></label>} />
+      actions={<label className="btn primary resource-upload"><LuUpload size={17}/> Importer un export<input type="file" accept=".json,.zip,application/json,application/zip" onChange={upload} disabled={busy}/></label>} />
     <div className="resource-assurance"><LuShieldCheck size={18}/><span>Ressources isolées par compte ORVYN. Le fichier original est conservé sur le stockage serveur privé jusqu’à sa suppression.</span></div>
     {notice && <div className="resource-notice">{notice}</div>}
     {error && <div className="resource-error">{error}</div>}
