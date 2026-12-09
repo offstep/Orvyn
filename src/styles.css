@@ -672,3 +672,25 @@ select { background: var(--panel-2); border: 1px solid var(--line-2); border-rad
 .home-resources-copy small{font-size:12px;line-height:1.45;color:var(--text-2)}
 .home-resources-action{display:flex;align-items:center;gap:6px;color:var(--accent-2);font-size:12px;font-weight:650;white-space:nowrap}
 @media(max-width:520px){.home-resources-link{gap:11px;padding:14px}.home-resources-action{font-size:0;gap:0}.home-resources-action svg{width:18px;height:18px}}
+
+
+/* Telegram groups and channels */
+.home-groups-link{width:100%;display:flex;align-items:center;gap:14px;margin:-10px 0 22px;padding:15px 19px;text-align:left;color:var(--text);background:var(--panel);border:1px solid var(--line-2);border-radius:var(--r-lg);cursor:pointer;transition:border-color .2s,transform .2s}
+.home-groups-link:hover{border-color:rgba(182,169,255,.5);transform:translateY(-1px)}
+.groups-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px}
+.groups-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.group-card{display:flex;align-items:center;gap:12px;min-width:0;padding:15px;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:16px;transition:border-color .2s,background .2s}
+.group-card:hover,.group-card.active{border-color:rgba(139,123,255,.5);background:var(--panel-2)}
+.group-card-icon{width:42px;height:42px;display:grid;place-items:center;flex:none;border-radius:13px;background:var(--accent-soft);color:var(--accent-2)}
+.group-card-copy{display:grid;gap:4px;min-width:0;flex:1}
+.group-card-copy strong{font-size:13.5px;overflow-wrap:anywhere}
+.group-card-copy small{font-size:11.5px;color:var(--text-3)}
+.group-kind{font-size:10px;color:var(--accent-2);text-transform:uppercase;letter-spacing:.08em}
+.group-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px;padding:12px var(--pad) 16px}
+.group-messages{display:grid;gap:9px;padding:0 var(--pad) var(--pad)}
+.group-message{padding:13px 14px;border-radius:13px;background:var(--bg-2);border:1px solid var(--line)}
+.group-message-head{display:flex;justify-content:space-between;gap:10px;margin-bottom:8px}
+.group-message-head strong{font-size:12.5px}
+.group-message-head small{font-size:11px;color:var(--text-3);white-space:nowrap}
+.group-message p{font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-2)}
+@media(max-width:680px){.groups-grid{grid-template-columns:1fr}.groups-toolbar{align-items:stretch;flex-direction:column}.group-search{grid-template-columns:1fr}.group-search .btn{width:100%}.home-groups-link{padding:14px;gap:11px}}
