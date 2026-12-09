@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { LuBell, LuChevronRight, LuMenu, LuX, LuPlug, LuCircleCheck, LuCircleAlert } from 'react-icons/lu';
+import { LuBell, LuChevronRight, LuMenu, LuX, LuPlug, LuCircleCheck, LuCircleAlert, LuFolderOpen } from 'react-icons/lu';
 import { Logo } from '../components/Brand';
 import { Avatar, cx } from '../components/ui';
 import { MOBILE_TABS, ROUTES, type RouteDef, type RouteId } from './routes';
@@ -61,13 +61,14 @@ export function Sidebar({ route, onGo, onTelegram }: { route: RouteId; onGo: (id
   );
 }
 
-export function Topbar({ title, onMenu, onBell, unread, onTelegram }: { title: string; onMenu: () => void; onBell: () => void; unread: number; onTelegram: () => void }) {
+export function Topbar({ title, onMenu, onBell, unread, onTelegram, onResources }: { title: string; onMenu: () => void; onBell: () => void; unread: number; onTelegram: () => void; onResources: () => void }) {
   return (
     <header className="topbar">
       <button className="icon-btn menu-btn" onClick={onMenu} aria-label="Ouvrir le menu"><LuMenu size={21} /></button>
       <div className="topbar-brand"><Logo size={24} /></div>
       <h1 className="topbar-title">{title}</h1>
       <div className="topbar-actions">
+        <button className="topbar-resource-link" onClick={onResources}><LuFolderOpen size={17} /><span>Ressources</span></button>
         <TelegramPill onClick={onTelegram} />
         <button className="icon-btn" onClick={onBell} aria-label="Alertes">
           <LuBell size={19} />{unread > 0 && <span className="dot-badge" />}
