@@ -90,21 +90,33 @@ _rate_limits = {
 
 def _rate_bucket_key(request: Request, route_key: str) -> str:
     authorization = request.headers.get("authorization", "")
-    identity = authorization if authorization.startswith("Bearer ") else (request.client.host if request.client else "unknown")
+    api_key = request.headers.get("x-api-key", "")
+    identity = (
+        authorization if authorization.startswith("Bearer ")
+        else api_key if api_key
+        else (request.client.host if request.client else "unknown")
+    )
     digest = hmac.new(ENCRYPTION_KEY, identity.encode("utf-8"), hashlib.sha256).hexdigest()
     return route_key + ":" + digest
 
 @app.middleware("http")
 async def security_and_rate_limit(request: Request, call_next):
     path = request.url.path
-    if path == "/mcp" or path.startswith("/mcp/"):
+    # Starlette's mounted MCP app otherwise redirects /mcp to /mcp/.
+    # Normalize in-place so MCP clients that omit the final slash still work.
+    if path == "/mcp":
+        request.scope["path"] = "/mcp/"
+        request.scope["raw_path"] = b"/mcp/"
+        path = "/mcp/"
+    if path.startswith("/mcp/"):
         expected_token = os.environ.get("ORVYN_MCP_TOKEN", "").strip()
-        supplied = request.headers.get("authorization", "")
+        authorization = request.headers.get("authorization", "")
+        bearer = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
+        api_key = request.headers.get("x-api-key", "").strip()
+        supplied_token = bearer or api_key
         if not expected_token:
             return JSONResponse(status_code=503, content={"detail": "ORVYN MCP is not configured."})
-        if not supplied.startswith("Bearer ") or not hmac.compare_digest(
-            supplied[7:].strip(), expected_token
-        ):
+        if not supplied_token or not hmac.compare_digest(supplied_token, expected_token):
             return JSONResponse(status_code=401, content={"detail": "MCP authentication required."})
     limit = next(
         ((maximum, window, route_key) for route_key, (maximum, window) in _rate_limits.items()
