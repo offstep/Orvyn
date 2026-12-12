@@ -970,7 +970,7 @@ if "import { LibraryPage } from './pages/Library';" not in app_text:
 if "{route === 'library' && <LibraryPage />}" not in app_text:
     app_text = app_text.replace(
         "{route === 'groups' && <GroupsPage onConnect={connect} onOpenDossier={open} />}",
-        "{route === 'groups' && <GroupsPage onConnect={connect} onOpenDossier={open} />}\n          {route === 'library' && <LibraryPage onOpenGroups={() => go('groups')} />}",
+        "{route === 'groups' && <GroupsPage onConnect={connect} onOpenDossier={open} />}\n          {route === 'library' && <LibraryPage />}",
         1,
     )
 app_path.write_text(app_text)
