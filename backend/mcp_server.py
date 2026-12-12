@@ -7,7 +7,18 @@ from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
-mcp = FastMCP("ORVYN", streamable_http_path="/")
+mcp = FastMCP(
+    "ORVYN",
+    streamable_http_path="/",
+    json_response=True,
+    stateless_http=True,
+    transport_security=TransportSecuritySettings(
+        allowed_hosts=[
+            "orvyn-telegram-api-production.up.railway.app",
+            "orvyn-telegram-api-production.up.railway.app:*",
+        ]
+    ),
+)
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data/sessions"))
 
 
