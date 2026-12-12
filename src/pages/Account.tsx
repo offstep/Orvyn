@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LuUser, LuSend, LuKeyRound, LuMonitorSmartphone, LuShieldCheck, LuEyeOff, LuSlidersHorizontal, LuLogOut, LuUnplug, LuTrash2, LuDownload, LuPlug, LuTriangleAlert } from 'react-icons/lu';
+import { LuUser, LuSend, LuKeyRound, LuMonitorSmartphone, LuShieldCheck, LuEyeOff, LuSlidersHorizontal, LuLogOut, LuUnplug, LuTrash2, LuDownload, LuPlug, LuTriangleAlert, LuFolderOpen } from 'react-icons/lu';
 import { Avatar, Modal, ModalHeader, Spinner, cx, useModalClose, useToast } from '../components/ui';
 import { PageHeader, useUserDisplay } from '../shell/Shell';
 import { useSession } from '../auth/session';
@@ -106,6 +106,11 @@ export function AccountPage({ go, onConnect }: { go: (r: RouteId) => void; onCon
             <li>Vos dossiers sont réservés à votre compte.</li>
           </ul>
           <div className="row-actions start"><button className="btn ghost" onClick={exportData}><LuDownload size={16} /> Exporter mes données (JSON)</button></div>
+        </Card>
+
+        <Card icon={LuFolderOpen} title="Ressources">
+          <p className="muted-text">Retrouve tes exports Telegram importés, explore les messages indexés et lance des recherches dans ta bibliothèque privée.</p>
+          <div className="row-actions start"><button className="btn ghost" onClick={() => go('resources')}>Ouvrir les ressources</button></div>
         </Card>
 
         <Card icon={LuSlidersHorizontal} title="Préférences">
