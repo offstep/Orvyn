@@ -120,7 +120,7 @@ def _global_db(data_dir: Path) -> sqlite3.Connection:
                         conn.executemany(
                             """INSERT INTO global_messages
                             (owner_id,resource_id,message_id,author_id,author,date,text,chat,reply_to)
-                            VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                            VALUES(?,?,?,?,?,?,?,?,?)""",
                             [(owner_id, *tuple(row)) for row in rows],
                         )
                 old.close()
@@ -160,7 +160,7 @@ def _sync_global_resource(data_dir: Path, user_id: str, resource_id: str) -> Non
         shared.executemany(
             """INSERT INTO global_messages
             (owner_id,resource_id,message_id,author_id,author,date,text,chat,reply_to)
-            VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            VALUES(?,?,?,?,?,?,?,?,?)""",
             [(str(uuid.UUID(user_id)), resource_id, *tuple(row)) for row in rows],
         )
         shared.commit()
