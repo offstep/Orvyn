@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 from collections import defaultdict, deque
 import hashlib
 import hmac
@@ -33,6 +34,13 @@ from telethon.tl.functions.users import GetFullUserRequest
 import qrcode
 from urllib.parse import quote, urlparse
 
+try:
+    from .mcp_server import mcp as orvyn_mcp
+except ImportError:  # Running as `uvicorn main:app` from the backend directory.
+    from mcp_server import mcp as orvyn_mcp
+
+from mcp.server.transport_security import TransportSecuritySettings
+
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 API_ID = int(os.environ.get("TELEGRAM_API_ID", "0"))
 API_HASH = os.environ.get("TELEGRAM_API_HASH", "")
@@ -50,7 +58,26 @@ JWT_ISSUER = f"{SUPABASE_URL}/auth/v1"
 JWKS_URL = f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json"
 
 fernet = Fernet(ENCRYPTION_KEY)
-app = FastAPI(title="ORVYN Telegram API", version="0.1.0")
+mcp_http_app = orvyn_mcp.streamable_http_app(
+    streamable_http_path="/",
+    json_response=True,
+    stateless_http=True,
+    transport_security=TransportSecuritySettings(
+        allowed_hosts=[
+            "orvyn-telegram-api-production.up.railway.app",
+            "orvyn-telegram-api-production.up.railway.app:*",
+        ]
+    ),
+)
+
+
+@contextlib.asynccontextmanager
+async def app_lifespan(_app):
+    async with orvyn_mcp.session_manager.run():
+        yield
+
+
+app = FastAPI(title="ORVYN Telegram API", version="0.1.0", lifespan=app_lifespan)
 
 # Lightweight per-user API throttling. Keys are HMAC digests only: no raw IP,
 # bearer token, phone number, or session material is retained or logged.
@@ -70,6 +97,7 @@ _rate_limits = {
     "/telegram/groups": (20, 60),
     "/telegram/groups/": (30, 60),
     "/telegram/bot/": (20, 60),
+    "/mcp/": (120, 60),
 }
 
 def _rate_bucket_key(request: Request, route_key: str) -> str:
@@ -81,6 +109,15 @@ def _rate_bucket_key(request: Request, route_key: str) -> str:
 @app.middleware("http")
 async def security_and_rate_limit(request: Request, call_next):
     path = request.url.path
+    if path == "/mcp" or path.startswith("/mcp/"):
+        expected_token = os.environ.get("ORVYN_MCP_TOKEN", "").strip()
+        supplied = request.headers.get("authorization", "")
+        if not expected_token:
+            return JSONResponse(status_code=503, content={"detail": "ORVYN MCP is not configured."})
+        if not supplied.startswith("Bearer ") or not hmac.compare_digest(
+            supplied[7:].strip(), expected_token
+        ):
+            return JSONResponse(status_code=401, content={"detail": "MCP authentication required."})
     limit = next(
         ((maximum, window, route_key) for route_key, (maximum, window) in _rate_limits.items()
          if path == route_key or (route_key.endswith("/") and path.startswith(route_key))),
@@ -1117,3 +1154,6 @@ try:
 except ImportError:
     from resources import build_router as build_resources_router
 app.include_router(build_resources_router(current_user, DATA_DIR))
+
+# Read-only MCP endpoint for assistants with custom MCP support.
+app.mount("/mcp", mcp_http_app)
