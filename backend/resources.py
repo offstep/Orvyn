@@ -63,6 +63,113 @@ def _db(data_dir: Path, user_id: str) -> sqlite3.Connection:
     return conn
 
 
+
+def _global_db(data_dir: Path) -> sqlite3.Connection:
+    """Open ORVYN's shared, provenance-preserving index and import legacy user indexes."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(data_dir / "global-index.sqlite3", timeout=30)
+    conn.row_factory = sqlite3.Row
+    conn.execute("""CREATE TABLE IF NOT EXISTS global_resources (
+        resource_id TEXT NOT NULL, owner_id TEXT NOT NULL, filename TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL, message_count INTEGER NOT NULL DEFAULT 0,
+        imported_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ready', error TEXT,
+        PRIMARY KEY(owner_id, resource_id)
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS global_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id TEXT NOT NULL,
+        resource_id TEXT NOT NULL, message_id TEXT, author_id TEXT, author TEXT,
+        date TEXT, text TEXT NOT NULL, chat TEXT, reply_to TEXT
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS global_legacy_imports (
+        source_path TEXT PRIMARY KEY, imported_at TEXT NOT NULL
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS global_messages_date ON global_messages(date)")
+    conn.execute("CREATE INDEX IF NOT EXISTS global_messages_author ON global_messages(author_id, author)")
+    conn.execute("CREATE INDEX IF NOT EXISTS global_messages_resource ON global_messages(owner_id, resource_id)")
+    conn.commit()
+
+    # One-time migration per legacy SQLite file. INSERT OR IGNORE makes retries safe.
+    legacy_root = data_dir / "resources"
+    if legacy_root.exists():
+        for user_root in legacy_root.iterdir():
+            legacy_path = user_root / "index.sqlite3"
+            if not user_root.is_dir() or not legacy_path.is_file():
+                continue
+            source_path = str(legacy_path.resolve())
+            if conn.execute("SELECT 1 FROM global_legacy_imports WHERE source_path=?", (source_path,)).fetchone():
+                continue
+            try:
+                old = sqlite3.connect(f"file:{source_path}?mode=ro", uri=True, timeout=10)
+                old.row_factory = sqlite3.Row
+                resources = old.execute("SELECT * FROM resources").fetchall()
+                for resource in resources:
+                    owner_id = str(user_root.name)
+                    inserted = conn.execute(
+                        """INSERT OR IGNORE INTO global_resources
+                        (resource_id,owner_id,filename,size_bytes,message_count,imported_at,status,error)
+                        VALUES(?,?,?,?,?,?,?,?)""",
+                        (resource["id"], owner_id, resource["filename"], resource["size_bytes"],
+                         resource["message_count"], resource["imported_at"], resource["status"],
+                         resource["error"] if "error" in resource.keys() else None),
+                    ).rowcount
+                    if inserted:
+                        rows = old.execute(
+                            """SELECT resource_id,message_id,author_id,author,date,text,chat,reply_to
+                            FROM messages WHERE resource_id=?""", (resource["id"],)
+                        ).fetchall()
+                        conn.executemany(
+                            """INSERT INTO global_messages
+                            (owner_id,resource_id,message_id,author_id,author,date,text,chat,reply_to)
+                            VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                            [(owner_id, *tuple(row)) for row in rows],
+                        )
+                old.close()
+                conn.execute(
+                    "INSERT OR REPLACE INTO global_legacy_imports(source_path,imported_at) VALUES(?,?)",
+                    (source_path, datetime.now(timezone.utc).isoformat()),
+                )
+                conn.commit()
+            except Exception:
+                logging.exception("Legacy ORVYN index migration failed: %s", source_path)
+    return conn
+
+
+def _sync_global_resource(data_dir: Path, user_id: str, resource_id: str) -> None:
+    """Publish one completed archive into the shared index without losing its owner/source."""
+    local = _db(data_dir, user_id)
+    shared = _global_db(data_dir)
+    try:
+        resource = local.execute("SELECT * FROM resources WHERE id=?", (resource_id,)).fetchone()
+        if not resource:
+            return
+        shared.execute(
+            """INSERT OR REPLACE INTO global_resources
+            (resource_id,owner_id,filename,size_bytes,message_count,imported_at,status,error)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            (resource_id, str(uuid.UUID(user_id)), resource["filename"], resource["size_bytes"],
+             resource["message_count"], resource["imported_at"], resource["status"], resource["error"]),
+        )
+        shared.execute(
+            "DELETE FROM global_messages WHERE owner_id=? AND resource_id=?",
+            (str(uuid.UUID(user_id)), resource_id),
+        )
+        rows = local.execute(
+            """SELECT message_id,author_id,author,date,text,chat,reply_to
+            FROM messages WHERE resource_id=?""", (resource_id,)
+        ).fetchall()
+        shared.executemany(
+            """INSERT INTO global_messages
+            (owner_id,resource_id,message_id,author_id,author,date,text,chat,reply_to)
+            VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            [(str(uuid.UUID(user_id)), resource_id, *tuple(row)) for row in rows],
+        )
+        shared.commit()
+    finally:
+        local.close()
+        shared.close()
+
+
+
 def _plain_text(value: Any) -> str:
     if isinstance(value, str):
         return value
@@ -286,6 +393,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                     raise ValueError("Aucun message Telegram reconnu dans ce fichier. Vérifie qu’il s’agit d’un export HTML Telegram Desktop ou d’un export JSON.")
                 conn.execute("UPDATE resources SET message_count=?, status='ready', error=NULL WHERE id=?", (count, resource_id))
                 conn.commit()
+            _sync_global_resource(data_dir, user_id, resource_id)
             finally:
                 conn.close()
         except Exception as exc:
@@ -482,6 +590,45 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         finally:
             conn.close()
 
+
+    async def search_global_messages(
+        q: str = Query(default="", max_length=200),
+        author: str = Query(default="", max_length=100),
+        chat: str = Query(default="", max_length=160),
+        limit: int = Query(default=50, ge=1, le=100),
+        offset: int = Query(default=0, ge=0),
+        user_id: str = Depends(current_user),
+    ):
+        """Search all imported Telegram archives in ORVYN's shared index."""
+        conn = _global_db(data_dir)
+        try:
+            clauses, params = ["1=1"], []
+            if q.strip():
+                clauses.append("text LIKE ? ESCAPE '\\\\'")
+                params.append("%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+            if author.strip():
+                clauses.append("(author LIKE ? OR author_id=?)")
+                params.extend(["%" + author.strip() + "%", author.strip()])
+            if chat.strip():
+                clauses.append("chat LIKE ?")
+                params.append("%" + chat.strip() + "%")
+            where = " AND ".join(clauses)
+            total = conn.execute("SELECT COUNT(*) FROM global_messages WHERE " + where, params).fetchone()[0]
+            rows = conn.execute(
+                """SELECT owner_id,resource_id,message_id,author_id,author,date,text,chat,reply_to
+                FROM global_messages WHERE """ + where + " ORDER BY date DESC LIMIT ? OFFSET ?",
+                [*params, limit, offset],
+            ).fetchall()
+            return {
+                "scope": "shared_all_archives",
+                "total": total,
+                "limit": limit,
+                "offset": offset,
+                "messages": [dict(row) for row in rows],
+            }
+        finally:
+            conn.close()
+
     async def reindex_resource(resource_id: str, background_tasks: BackgroundTasks, user_id: str = Depends(current_user)):
         conn = _db(data_dir, user_id)
         try:
@@ -520,6 +667,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
     router.add_api_route("/uploads/{upload_id}/chunks/{index}", put_upload_chunk, methods=["PUT"])
     router.add_api_route("/uploads/{upload_id}/complete", complete_upload, methods=["POST"])
     router.add_api_route("", list_resources, methods=["GET"])
+    router.add_api_route("/search/global", search_global_messages, methods=["GET"])
     router.add_api_route("/{resource_id}/messages", search_messages, methods=["GET"])
     router.add_api_route("/{resource_id}/reindex", reindex_resource, methods=["POST"])
     router.add_api_route("/{resource_id}", delete_resource, methods=["DELETE"])
