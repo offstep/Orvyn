@@ -85,7 +85,7 @@ export function MobileNav({ route, onGo, onMore }: { route: RouteId; onGo: (id: 
       <div className="mobile-capsule">
         {tabs.map((r) => (
           <button key={r.id} className={cx('mnav-item', route === r.id && 'active')} onClick={() => onGo(r.id)} aria-current={route === r.id ? 'page' : undefined}>
-            <r.Icon size={22} strokeWidth={1.7} /><span>{{'overview':'Accueil','accounts':'Suivis','explore':'Explorer','activity':'Actu','resources':'Biblio'}[r.id] ?? r.label}</span>
+            <r.Icon size={22} strokeWidth={1.7} /><span>{({ overview: 'Accueil', accounts: 'Suivis', explore: 'Explorer', activity: 'Actu', resources: 'Biblio' } as Partial<Record<RouteId, string>>)[r.id] ?? r.label}</span>
           </button>
         ))}
         <button className={cx('mnav-item', moreActive && 'active')} onClick={onMore} aria-label="Plus de menus"><LuMenu size={22} strokeWidth={1.7} /><span>Menu</span></button>
