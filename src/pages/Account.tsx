@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { LuUser, LuSend, LuKeyRound, LuMonitorSmartphone, LuShieldCheck, LuEyeOff, LuSlidersHorizontal, LuLogOut, LuUnplug, LuTrash2, LuDownload, LuPlug, LuTriangleAlert, LuFolderOpen } from 'react-icons/lu';
+import { useEffect, useState } from 'react';
+import { LuUser, LuSend, LuKeyRound, LuMonitorSmartphone, LuShieldCheck, LuEyeOff, LuSlidersHorizontal, LuLogOut, LuUnplug, LuTrash2, LuDownload, LuPlug, LuTriangleAlert, LuFolderOpen, LuUsers } from 'react-icons/lu';
 import { Avatar, Modal, ModalHeader, Spinner, cx, useModalClose, useToast } from '../components/ui';
 import { PageHeader, useUserDisplay } from '../shell/Shell';
 import { useSession } from '../auth/session';
 import { useTelegram } from '../telegram/TelegramContext';
+import { api } from '../services/telegram-api';
 import { useStore } from '../store/store';
 import { supabase } from '../lib/supabase';
 import { formatDate, relativeTime } from '../lib';
@@ -27,6 +28,31 @@ export function AccountPage({ go, onConnect }: { go: (r: RouteId) => void; onCon
   const { db, clearAll } = useStore();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
+  const [groupCount, setGroupCount] = useState<number | null>(null);
+  const [groupsLoading, setGroupsLoading] = useState(false);
+  const [groupsError, setGroupsError] = useState<string | null>(null);
+
+  const refreshGroups = async () => {
+    if (tg.state !== 'connected') return;
+    setGroupsLoading(true);
+    setGroupsError(null);
+    try {
+      const result = await api<{ groups: unknown[]; count: number }>('/telegram/groups');
+      setGroupCount(typeof result.count === 'number' ? result.count : result.groups.length);
+    } catch (e) {
+      setGroupsError(e instanceof Error ? e.message : 'Impossible de synchroniser les groupes Telegram.');
+      setGroupCount(null);
+    } finally {
+      setGroupsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (tg.state === 'connected') void refreshGroups();
+    else { setGroupCount(null); setGroupsError(null); }
+    // La synchronisation est relancée lorsque l'état de connexion Telegram change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tg.state]);
   const [confirm, setConfirm] = useState<null | 'tg' | 'all' | 'wipe'>(null);
   const user = session.user;
   const provider = (user.app_metadata?.provider as string | undefined) ?? 'inconnu';
@@ -65,7 +91,13 @@ export function AccountPage({ go, onConnect }: { go: (r: RouteId) => void; onCon
               <KV k="Dernière synchronisation" v={tg.lastSyncAt ? relativeTime(tg.lastSyncAt) : 'Indisponible'} />
               <KV k="Numéro de téléphone" v={<span className="muted">Jamais affiché</span>} />
               <KV k="Identifiant de session" v={<span className="muted">Masqué</span>} />
+              <KV k="Groupes Telegram accessibles" v={groupsLoading ? 'Synchronisation…' : groupCount === null ? 'Non synchronisés' : groupCount.toLocaleString('fr-FR')} />
             </dl>
+            {groupsError && <p className="form-error" role="alert">{groupsError}</p>}
+            <div className="row-actions start">
+              <button className="btn ghost" disabled={groupsLoading} onClick={() => void refreshGroups()}>{groupsLoading ? <Spinner /> : <LuUsers size={16} />} Actualiser les groupes</button>
+              <button className="btn ghost" onClick={() => go('groups')}>Ouvrir les groupes et l’historique</button>
+            </div>
           ) : <p className="muted-text">{tg.state === 'unreachable' ? (tg.error ?? 'Impossible de joindre le serveur.') : 'Aucun compte Telegram n’est relié à votre espace ORVYN.'}</p>}
           <div className="row-actions start">
             {tg.state === 'connected' && <button className="btn ghost" onClick={() => void tg.refresh()}>Actualiser la connexion</button>}
