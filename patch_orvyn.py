@@ -1121,26 +1121,7 @@ export function LibraryPage({ onOpenGroups }: { onOpenGroups: () => void }) {
 '''
 p("src/pages/Library.tsx").write_text(library_page)
 
-# The group page gets an explicit favorite action, connected to the same Library.
-groups_path = p("src/pages/Groups.tsx")
-groups_text = groups_path.read_text()
-if "useLibrary" not in groups_text:
-    groups_text = groups_text.replace(
-        "import { api } from '../services/telegram-api';",
-        "import { api } from '../services/telegram-api';\nimport { useLibrary } from '../store/library';",
-        1,
-    )
-    groups_text = groups_text.replace(
-        "  const [groups, setGroups] = useState<TelegramGroup[]>([]);",
-        "  const { isFavorite, toggleFavorite } = useLibrary();\n  const [groups, setGroups] = useState<TelegramGroup[]>([]);",
-        1,
-    )
-    groups_text = groups_text.replace(
-        "<LuRadioTower size={16}/>\n      </button>)}</div>}",
-        "<span className=\"group-card-actions\"><button type=\"button\" className=\"icon-btn\" aria-label={isFavorite(group.id) ? 'Retirer des favoris' : 'Ajouter aux favoris'} onClick={event => { event.stopPropagation(); toggleFavorite(group.id); }}><span aria-hidden=\"true\">{isFavorite(group.id) ? '♥' : '♡'}</span></button><LuRadioTower size={16}/></span>\n      </button>)}</div>}",
-        1,
-    )
-groups_path.write_text(groups_text)
+# Group cards remain single-click targets; favorites are managed from the Library where supported.
 
 # Keep the packaged API's group enumeration unbounded and include basic groups + megagroups,
 # but never broadcast channels.
