@@ -1252,3 +1252,27 @@ with styles_path.open("a") as styles:
 .resource-progress-track span{display:block;height:100%;border-radius:99px;background:var(--accent);transition:width .12s linear}
 .resource-upload-progress small{display:block;margin-top:8px;font-size:11px}
 """)
+
+
+# Phase 15: fix mobile Library layout (native file picker leaking into the button and clipped empty state).
+styles_path = p("src/styles.css")
+with styles_path.open("a") as styles:
+    styles.write("""
+/* Mobile repair: Resources / Library */
+.resources-page,.resources-page *{box-sizing:border-box;min-width:0}
+.resources-page{width:100%;max-width:100%;overflow-x:hidden}
+.resources-page .resource-upload{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;max-width:100%;min-height:54px;padding:14px 18px;white-space:normal;text-align:center;line-height:1.35;overflow:hidden}
+.resources-page .resource-upload input[type=file]{display:none}
+.resources-page .resource-library{width:100%;max-width:100%;overflow:hidden}
+.resources-page .resource-empty{width:100%;max-width:100%;min-height:0;padding:28px 18px;overflow-wrap:anywhere}
+.resources-page .resource-empty strong{width:100%;overflow-wrap:anywhere}
+.resources-page .resource-empty p{width:100%;max-width:100%;margin:0;overflow-wrap:anywhere;word-break:normal;line-height:1.55}
+.resources-page .panel-head{gap:10px;flex-wrap:wrap}
+.resources-page .resource-assurance{width:100%;max-width:100%;overflow-wrap:anywhere}
+@media(max-width:680px){
+ .resources-page .resource-upload{font-size:14px}
+ .resources-page .resource-empty{padding:24px 14px}
+ .resources-page .resource-empty p{font-size:13px}
+ .resources-page .resource-library{margin-top:14px}
+}
+""")
