@@ -1196,3 +1196,59 @@ shell_text = shell_text.replace(
     1,
 )
 shell_path.write_text(shell_text)
+
+
+# Phase 14: large mobile export uploads with real progress and background indexing.
+resources_path = p("src/pages/Resources.tsx")
+resources_text = resources_path.read_text()
+upload_start = resources_text.index("  const upload = async")
+upload_end = resources_text.index("\n\n  const remove", upload_start)
+new_upload = """  const upload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 250 * 1024 * 1024) { setError('Fichier trop volumineux (limite : 250 Mo).'); return; }
+    setBusy(true); setError(null); setNotice(null); setUploadProgress({ sent: 0, total: file.size });
+    try {
+      const sessionResult = await supabase.auth.getSession();
+      if (sessionResult.error || !sessionResult.data.session?.access_token) throw new Error('Session ORVYN expirée. Reconnecte-toi.');
+      const body = new FormData(); body.append('file', file);
+      const result = await new Promise<{ id: string; filename: string; status: string }>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', API_URL + '/resources');
+        xhr.setRequestHeader('Authorization', 'Bearer ' + sessionResult.data.session!.access_token);
+        xhr.upload.onprogress = (progress) => { if (progress.lengthComputable) setUploadProgress({ sent: progress.loaded, total: progress.total }); };
+        xhr.onerror = () => reject(new Error('Connexion interrompue pendant l’envoi. Le fichier n’a pas été confirmé par le serveur.'));
+        xhr.onload = () => {
+          try {
+            const payload = JSON.parse(xhr.responseText || '{}');
+            if (xhr.status < 200 || xhr.status >= 300) reject(new Error(payload.detail || 'Échec de l’import.'));
+            else resolve(payload);
+          } catch { reject(new Error('Réponse serveur illisible.')); }
+        };
+        xhr.send(body);
+      });
+      setUploadProgress({ sent: file.size, total: file.size });
+      await refresh(); setSelected(result.id); setQuery(''); setAuthor(''); setMessages([]); setTotal(0);
+      setNotice('Fichier reçu. Son indexation continue sur le serveur : tu peux quitter cette page et revenir plus tard.');
+    } catch (e) { setNotice(null); setError(e instanceof Error ? e.message : 'Import impossible.'); }
+    finally { setBusy(false); setUploadProgress(null); }
+  };"""
+resources_text = resources_text[:upload_start] + new_upload + resources_text[upload_end:]
+resources_text = resources_text.replace("  const [busy, setBusy] = useState(false);", "  const [busy, setBusy] = useState(false);\n  const [uploadProgress, setUploadProgress] = useState<{ sent: number; total: number } | null>(null);", 1)
+resources_text = resources_text.replace("  useEffect(() => { refresh().catch((e) => setError(e.message)); }, [refresh]);", "  useEffect(() => { refresh().catch((e) => setError(e.message)); }, [refresh]);\n  useEffect(() => { if (!items.some((item) => item.status === 'indexing')) return; const timer = window.setInterval(() => { refresh().catch(() => undefined); }, 2000); return () => window.clearInterval(timer); }, [items, refresh]);", 1)
+resources_text = resources_text.replace("    {notice && <div className=\"resource-notice\">{notice}</div>}", "    {uploadProgress && <div className=\"resource-upload-progress\"><div className=\"resource-progress-head\"><strong>Envoi vers ORVYN</strong><span>{sizeLabel(uploadProgress.sent)} / {sizeLabel(uploadProgress.total)} · {Math.round(uploadProgress.total ? uploadProgress.sent / uploadProgress.total * 100 : 0)}%</span></div><div className=\"resource-progress-track\"><span style={{ width: (uploadProgress.total ? uploadProgress.sent / uploadProgress.total * 100 : 0) + '%' }}/></div><small>Garde cette page ouverte jusqu’à la fin de l’envoi.</small></div>}\n    {notice && <div className=\"resource-notice\">{notice}</div>", 1)
+resources_text = resources_text.replace("{sizeLabel(r.size_bytes)} · {r.message_count.toLocaleString('fr-FR')} messages · {new Date(r.imported_at).toLocaleDateString('fr-FR')}", "{sizeLabel(r.size_bytes)} · {r.status === 'indexing' ? 'Indexation en cours…' : r.status === 'failed' ? 'Échec de l’indexation' : r.message_count.toLocaleString('fr-FR') + ' messages'} · {new Date(r.imported_at).toLocaleDateString('fr-FR')}", 1)
+resources_text = resources_text.replace("    {active && <section className=\"panel resource-explorer\">", "    {active?.status === 'indexing' && <div className=\"resource-notice\">Indexation en cours sur le serveur. Tu peux revenir plus tard ; cette opération ne dépend plus de la page.</div>}\n    {active?.status === 'ready' && <section className=\"panel resource-explorer\">", 1)
+resources_path.write_text(resources_text)
+
+styles_path = p("src/styles.css")
+with styles_path.open("a") as styles:
+    styles.write("""
+.resource-upload-progress{margin:0 0 14px;padding:14px 15px;border:1px solid var(--line-2);border-radius:13px;background:var(--panel)}
+.resource-progress-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:9px;font-size:12px}
+.resource-progress-head span,.resource-upload-progress small{color:var(--text-3)}
+.resource-progress-track{height:9px;overflow:hidden;border-radius:99px;background:var(--bg-2);border:1px solid var(--line)}
+.resource-progress-track span{display:block;height:100%;border-radius:99px;background:var(--accent);transition:width .12s linear}
+.resource-upload-progress small{display:block;margin-top:8px;font-size:11px}
+""")
