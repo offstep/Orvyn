@@ -59,7 +59,6 @@ JWKS_URL = f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json"
 
 fernet = Fernet(ENCRYPTION_KEY)
 mcp_http_app = orvyn_mcp.streamable_http_app(
-    streamable_http_path="/",
     json_response=True,
     stateless_http=True,
     transport_security=TransportSecuritySettings(
