@@ -474,11 +474,16 @@ async def telegram_groups(user_id: str = Depends(current_user)):
     client = await authorized_client(user_id)
     groups = []
     try:
-        # Iterate every dialog available to this account; no arbitrary 500 cap.
-        async for dialog in client.iter_dialogs():
+        # Telethon defaults iter_dialogs() to a limited page. Explicitly use
+        # limit=None so the account's full dialog list is traversed.
+        async for dialog in client.iter_dialogs(limit=None):
             entity = dialog.entity
             is_group = isinstance(entity, types.Chat) or (
-                isinstance(entity, types.Channel) and getattr(entity, "megagroup", False)
+                isinstance(entity, types.Channel)
+                and (
+                    getattr(entity, "megagroup", False)
+                    or getattr(entity, "gigagroup", False)
+                )
             )
             if not is_group:
                 continue
