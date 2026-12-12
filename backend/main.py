@@ -86,6 +86,7 @@ _rate_limits = {
     "/telegram/groups/": (30, 60),
     "/telegram/bot/": (20, 60),
     "/mcp/": (120, 60),
+    "/oauth/": (20, 60),
 }
 
 def _rate_bucket_key(request: Request, route_key: str) -> str:
@@ -114,9 +115,15 @@ async def security_and_rate_limit(request: Request, call_next):
         bearer = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
         api_key = request.headers.get("x-api-key", "").strip()
         supplied_token = bearer or api_key
-        if not expected_token:
-            return JSONResponse(status_code=503, content={"detail": "ORVYN MCP is not configured."})
-        if not supplied_token or not hmac.compare_digest(supplied_token, expected_token):
+        static_ok = bool(expected_token and supplied_token and hmac.compare_digest(supplied_token, expected_token))
+        try:
+            from .oauth import verify_access_token
+        except ImportError:
+            from oauth import verify_access_token
+        oauth_ok = bool(bearer and verify_access_token(bearer))
+        if not static_ok and not oauth_ok:
+            if not expected_token and not os.environ.get("ORVYN_OAUTH_SIGNING_SECRET"):
+                return JSONResponse(status_code=503, content={"detail": "ORVYN MCP authentication is not configured."})
             return JSONResponse(status_code=401, content={"detail": "MCP authentication required."})
     limit = next(
         ((maximum, window, route_key) for route_key, (maximum, window) in _rate_limits.items()
@@ -1154,6 +1161,13 @@ try:
 except ImportError:
     from resources import build_router as build_resources_router
 app.include_router(build_resources_router(current_user, DATA_DIR))
+
+# OAuth 2.1 authorization endpoints used by Gemini Connected Apps.
+try:
+    from .oauth import router as oauth_router
+except ImportError:
+    from oauth import router as oauth_router
+app.include_router(oauth_router)
 
 # Read-only MCP endpoint for assistants with custom MCP support.
 app.mount("/mcp", mcp_http_app)
