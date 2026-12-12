@@ -86,6 +86,7 @@ export function AccountPage({ go, onConnect }: { go: (r: RouteId) => void; onCon
             <i /> {tg.state === 'connected' ? 'Connecté' : tg.state === 'checking' ? 'Vérification…' : tg.state === 'unreachable' ? 'Serveur injoignable' : 'Non connecté'}
           </div>
           {tg.state === 'connected' ? (
+            <>
             <dl className="kv">
               <KV k="Compte Telegram" v={tg.me?.username ? "@"+tg.me.username : "Connecté"} />
               <KV k="Dernière synchronisation" v={tg.lastSyncAt ? relativeTime(tg.lastSyncAt) : 'Indisponible'} />
@@ -98,6 +99,7 @@ export function AccountPage({ go, onConnect }: { go: (r: RouteId) => void; onCon
               <button className="btn ghost" disabled={groupsLoading} onClick={() => void refreshGroups()}>{groupsLoading ? <Spinner /> : <LuUsers size={16} />} Actualiser les groupes</button>
               <button className="btn ghost" onClick={() => go('groups')}>Ouvrir les groupes et l’historique</button>
             </div>
+            </>
           ) : <p className="muted-text">{tg.state === 'unreachable' ? (tg.error ?? 'Impossible de joindre le serveur.') : 'Aucun compte Telegram n’est relié à votre espace ORVYN.'}</p>}
           <div className="row-actions start">
             {tg.state === 'connected' && <button className="btn ghost" onClick={() => void tg.refresh()}>Actualiser la connexion</button>}
