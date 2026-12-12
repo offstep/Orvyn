@@ -239,7 +239,12 @@ async def oauth_token(request: Request):
             calculated = _b64(hashlib.sha256(verifier.encode()).digest())
             if not hmac.compare_digest(calculated, row["code_challenge"]):
                 raise HTTPException(400, "invalid_grant")
-            db.execute("UPDATE oauth_codes SET used=1 WHERE code_hash=?", (_hash(code),))
+            consumed = db.execute(
+                "UPDATE oauth_codes SET used=1 WHERE code_hash=? AND used=0 AND expires_at>=?",
+                (_hash(code), int(time.time())),
+            )
+            if consumed.rowcount != 1:
+                raise HTTPException(400, "invalid_grant")
             refresh = secrets.token_urlsafe(48)
             db.execute(
                 "INSERT INTO oauth_refresh(token_hash,client_id,expires_at) VALUES(?,?,?)",
@@ -255,7 +260,12 @@ async def oauth_token(request: Request):
             row = db.execute("SELECT * FROM oauth_refresh WHERE token_hash=?", (_hash(refresh),)).fetchone()
             if not row or row["revoked"] or row["expires_at"] < int(time.time()) or row["client_id"] != client_id:
                 raise HTTPException(400, "invalid_grant")
-            db.execute("UPDATE oauth_refresh SET revoked=1 WHERE token_hash=?", (_hash(refresh),))
+            consumed = db.execute(
+                "UPDATE oauth_refresh SET revoked=1 WHERE token_hash=? AND revoked=0 AND expires_at>=?",
+                (_hash(refresh), int(time.time())),
+            )
+            if consumed.rowcount != 1:
+                raise HTTPException(400, "invalid_grant")
             new_refresh = secrets.token_urlsafe(48)
             db.execute(
                 "INSERT INTO oauth_refresh(token_hash,client_id,expires_at) VALUES(?,?,?)",
