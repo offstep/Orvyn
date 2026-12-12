@@ -113,14 +113,14 @@ export function ResourcesPage() {
   const active = items.find((r) => r.id === selected);
   return <div className="resources-page">
     <PageHeader eyebrow="Bibliothèque privée" title="Ressources" subtitle="Importe tes exports Telegram pour les rechercher et les analyser sans les renvoyer à chaque enquête."
-      actions={<label className="btn primary resource-upload"><LuUpload size={17}/> Importer un export<input type="file" accept=".json,.zip,application/json,application/zip" onChange={upload} disabled={busy}/></label>} />
+      actions={<label className="btn primary resource-upload"><LuUpload size={17}/> Importer un export<input type="file" accept=".json,.html,.htm,application/json,text/html" onChange={upload} disabled={busy}/></label>} />
     <div className="resource-assurance"><LuShieldCheck size={18}/><span>Ressources isolées par compte ORVYN. Le fichier original est conservé sur le stockage serveur privé jusqu’à sa suppression.</span></div>
     {uploadProgress && <div className="resource-upload-progress"><div className="resource-progress-head"><strong>Envoi vers ORVYN</strong><span>{sizeLabel(uploadProgress.sent)} / {sizeLabel(uploadProgress.total)} · {Math.round(uploadProgress.total ? uploadProgress.sent / uploadProgress.total * 100 : 0)}%</span></div><div className="resource-progress-track"><span style={{ width: (uploadProgress.total ? uploadProgress.sent / uploadProgress.total * 100 : 0) + '%' }}/></div><small>Les blocs envoyés sont sauvegardés. Si la connexion coupe, sélectionne à nouveau le même fichier pour reprendre.</small></div>}
     {notice && <div className="resource-notice">{notice}</div>}
     {error && <div className="resource-error">{error}</div>}
     <section className="panel resource-library">
       <div className="panel-head"><h2><LuHardDrive size={18}/> Bibliothèque d’exports</h2><button className="icon-btn" onClick={() => refresh().catch(e => setError(e.message))} aria-label="Actualiser"><LuRefreshCw size={16}/></button></div>
-      {items.length === 0 ? <div className="resource-empty"><LuFileJson size={32}/><strong>Aucune ressource importée</strong><p>Ajoute un export JSON Telegram ou un ZIP contenant result.json. Taille maximale : 250 Mo.</p></div> :
+      {items.length === 0 ? <div className="resource-empty"><LuFileJson size={32}/><strong>Aucune ressource importée</strong><p>Ajoute un export Telegram JSON ou HTML. Taille maximale : 250 Mo.</p></div> :
         <div className="resource-list">{items.map((r) => <div className={`resource-row ${selected === r.id ? 'active' : ''}`} key={r.id}>
           <button className="resource-main" onClick={() => { setSelected(r.id); setMessages([]); setTotal(0); }}>
             <span className="resource-file"><LuFileJson size={20}/></span><span className="resource-meta"><strong>{r.filename}</strong><small>{sizeLabel(r.size_bytes)} · {r.status === 'indexing' ? 'Indexation en cours…' : r.status === 'failed' ? 'Échec de l’indexation' : r.message_count.toLocaleString('fr-FR') + ' messages'} · {new Date(r.imported_at).toLocaleDateString('fr-FR')}</small></span>
