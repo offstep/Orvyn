@@ -38,6 +38,8 @@ jobs:
           cp patch_orvyn.py "$RUNNER_TEMP/orvyn-beige/patch_orvyn.py"
           python3 -m py_compile "$RUNNER_TEMP/orvyn-beige/patch_orvyn.py"
           python3 "$RUNNER_TEMP/orvyn-beige/patch_orvyn.py"
+          # Replace the generated resource page with the maintained source version.
+          cp src/pages/Resources.tsx "$RUNNER_TEMP/orvyn-beige/src/pages/Resources.tsx"
           python3 -m py_compile "$RUNNER_TEMP/orvyn-beige/backend/main.py"
 
       - name: Setup Node.js
