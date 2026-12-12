@@ -7,7 +7,7 @@ from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
-mcp = FastMCP("ORVYN")
+mcp = FastMCP("ORVYN", streamable_http_path="/")
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data/sessions"))
 
 
