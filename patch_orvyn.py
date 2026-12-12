@@ -1346,3 +1346,10 @@ resources_text = resources_path.read_text()
 resources_text = resources_text.replace('accept=".json,.zip,application/json,application/zip"', 'accept=".json,.html,.htm,application/json,text/html"')
 resources_text = resources_text.replace('Ajoute un export JSON Telegram ou un ZIP contenant result.json. Taille maximale : 250 Mo.', 'Ajoute un export Telegram JSON ou HTML. Taille maximale : 250 Mo.')
 resources_path.write_text(resources_text)
+
+
+# Phase 18: Ship the latest resource library UI (failure details + retry) into the actual Pages bundle.
+resources_source = p("src/pages/Resources.tsx")
+resources_target = p("dist/Resources.tsx")
+resources_target.parent.mkdir(parents=True, exist_ok=True)
+resources_target.write_text(resources_source.read_text())
