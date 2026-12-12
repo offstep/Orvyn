@@ -694,3 +694,11 @@ select { background: var(--panel-2); border: 1px solid var(--line-2); border-rad
 .group-message-head small{font-size:11px;color:var(--text-3);white-space:nowrap}
 .group-message p{font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-2)}
 @media(max-width:680px){.groups-grid{grid-template-columns:1fr}.groups-toolbar{align-items:stretch;flex-direction:column}.group-search{grid-template-columns:1fr}.group-search .btn{width:100%}.home-groups-link{padding:14px;gap:11px}}
+
+
+.resource-upload-progress{margin:0 0 14px;padding:14px 15px;border:1px solid var(--line-2);border-radius:13px;background:var(--panel)}
+.resource-progress-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:9px;font-size:12px}
+.resource-progress-head span,.resource-upload-progress small{color:var(--text-3)}
+.resource-progress-track{height:9px;overflow:hidden;border-radius:99px;background:var(--bg-2);border:1px solid var(--line)}
+.resource-progress-track span{display:block;height:100%;border-radius:99px;background:var(--accent);transition:width .12s linear}
+.resource-upload-progress small{display:block;margin-top:8px;font-size:11px}
