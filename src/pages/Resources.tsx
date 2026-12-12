@@ -25,6 +25,7 @@ export function ResourcesPage() {
   const [query, setQuery] = useState('');
   const [author, setAuthor] = useState('');
   const [busy, setBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{ sent: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -35,9 +36,10 @@ export function ResourcesPage() {
   }, [selected]);
 
   useEffect(() => { refresh().catch((e) => setError(e.message)); }, [refresh]);
+  useEffect(() => { if (!items.some((item) => item.status === 'indexing')) return; const timer = window.setInterval(() => { refresh().catch(() => undefined); }, 2000); return () => window.clearInterval(timer); }, [items, refresh]);
 
   const search = async (id = selected) => {
-    if (!id) return;
+    if (!id || items.find((item) => item.id === id)?.status !== 'ready') return;
     setBusy(true); setError(null);
     try {
       const params = new URLSearchParams({ q: query, author, limit: '50' });
@@ -51,15 +53,34 @@ export function ResourcesPage() {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    setBusy(true); setError(null); setNotice('Import et indexation en cours…');
+    if (file.size > 250 * 1024 * 1024) { setError('Fichier trop volumineux (limite : 250 Mo).'); return; }
+    setBusy(true); setError(null); setNotice(null); setUploadProgress({ sent: 0, total: file.size });
     try {
+      const { data, error } = await supabase.auth.getSession();
+      if (error || !data.session?.access_token) throw new Error('Session ORVYN expirée. Reconnecte-toi.');
       const body = new FormData(); body.append('file', file);
-      const data = await request<{ id: string; message_count: number; filename: string }>('/resources', { method: 'POST', body });
-      await refresh(); setSelected(data.id); setQuery(''); setAuthor('');
-      setNotice(`${data.message_count.toLocaleString('fr-FR')} messages indexés depuis ${data.filename}.`);
+      const result = await new Promise<{ id: string; filename: string; status: string }>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', API_URL + '/resources');
+        xhr.setRequestHeader('Authorization', 'Bearer ' + data.session!.access_token);
+        xhr.upload.onprogress = (progress) => {
+          if (progress.lengthComputable) setUploadProgress({ sent: progress.loaded, total: progress.total });
+        };
+        xhr.onerror = () => reject(new Error('Connexion interrompue pendant l’envoi. Le fichier n’a pas été confirmé par le serveur.'));
+        xhr.onabort = () => reject(new Error('Envoi interrompu.'));
+        xhr.onload = () => {
+          const payload = JSON.parse(xhr.responseText || '{}');
+          if (xhr.status < 200 || xhr.status >= 300) reject(new Error(payload.detail || 'Échec de l’import.'));
+          else resolve(payload);
+        };
+        xhr.send(body);
+      });
+      setUploadProgress({ sent: file.size, total: file.size });
+      await refresh(); setSelected(result.id); setQuery(''); setAuthor('');
       setMessages([]); setTotal(0);
+      setNotice('Fichier reçu. Son indexation continue sur le serveur : tu peux quitter cette page et revenir plus tard.');
     } catch (e) { setNotice(null); setError(e instanceof Error ? e.message : 'Import impossible.'); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setUploadProgress(null); }
   };
 
   const remove = async (resource: Resource) => {
@@ -75,6 +96,7 @@ export function ResourcesPage() {
     <PageHeader eyebrow="Bibliothèque privée" title="Ressources" subtitle="Importe tes exports Telegram pour les rechercher et les analyser sans les renvoyer à chaque enquête."
       actions={<label className="btn primary resource-upload"><LuUpload size={17}/> Importer un export<input type="file" accept=".json,.zip,application/json,application/zip" onChange={upload} disabled={busy}/></label>} />
     <div className="resource-assurance"><LuShieldCheck size={18}/><span>Ressources isolées par compte ORVYN. Le fichier original est conservé sur le stockage serveur privé jusqu’à sa suppression.</span></div>
+    {uploadProgress && <div className="resource-upload-progress"><div className="resource-progress-head"><strong>Envoi vers ORVYN</strong><span>{sizeLabel(uploadProgress.sent)} / {sizeLabel(uploadProgress.total)} · {Math.round(uploadProgress.total ? uploadProgress.sent / uploadProgress.total * 100 : 0)}%</span></div><div className="resource-progress-track"><span style={{ width: (uploadProgress.total ? uploadProgress.sent / uploadProgress.total * 100 : 0) + '%' }}/></div><small>Garde cette page ouverte jusqu’à la fin de l’envoi.</small></div>}
     {notice && <div className="resource-notice">{notice}</div>}
     {error && <div className="resource-error">{error}</div>}
     <section className="panel resource-library">
@@ -82,12 +104,13 @@ export function ResourcesPage() {
       {items.length === 0 ? <div className="resource-empty"><LuFileJson size={32}/><strong>Aucune ressource importée</strong><p>Ajoute un export JSON Telegram ou un ZIP contenant result.json. Taille maximale : 250 Mo.</p></div> :
         <div className="resource-list">{items.map((r) => <div className={`resource-row ${selected === r.id ? 'active' : ''}`} key={r.id}>
           <button className="resource-main" onClick={() => { setSelected(r.id); setMessages([]); setTotal(0); }}>
-            <span className="resource-file"><LuFileJson size={20}/></span><span className="resource-meta"><strong>{r.filename}</strong><small>{sizeLabel(r.size_bytes)} · {r.message_count.toLocaleString('fr-FR')} messages · {new Date(r.imported_at).toLocaleDateString('fr-FR')}</small></span>
+            <span className="resource-file"><LuFileJson size={20}/></span><span className="resource-meta"><strong>{r.filename}</strong><small>{sizeLabel(r.size_bytes)} · {r.status === 'indexing' ? 'Indexation en cours…' : r.status === 'failed' ? 'Échec de l’indexation' : r.message_count.toLocaleString('fr-FR') + ' messages'} · {new Date(r.imported_at).toLocaleDateString('fr-FR')}</small></span>
           </button>
           <button className="icon-btn resource-delete" onClick={() => remove(r)} aria-label="Supprimer la ressource"><LuTrash2 size={17}/></button>
         </div>)}</div>}
     </section>
-    {active && <section className="panel resource-explorer">
+    {active?.status === 'indexing' && <div className="resource-notice">Indexation en cours sur le serveur. Tu peux revenir plus tard ; cette opération ne dépend plus de la page.</div>}
+    {active?.status === 'ready' && <section className="panel resource-explorer">
       <div className="panel-head"><h2><LuMessageSquare size={18}/> Explorer les messages</h2><span className="panel-sub">{total.toLocaleString('fr-FR')} résultat(s)</span></div>
       <form className="resource-search" onSubmit={(e) => { e.preventDefault(); search(); }}>
         <label className="input-wrap"><LuSearch size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Mot-clé dans le message"/></label>
