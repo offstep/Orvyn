@@ -104,11 +104,10 @@ import { api } from '../services/telegram-api';
 type TelegramGroup = { id: string; title: string; username: string | null; kind: 'group'; participants_count: number | null; unread_count: number };
 type GroupMessage = { id: string; date: string | null; text: string; sender_id: string | null; sender: string | null };
 
-export function GroupCard({ group, onClick, ...props }: { group: any; onClick?: () => void; [key: string]: any }) {
-  const action = onClick || props.onOpen || props.onSelect;
-  return <button className="group-card" onClick={action}>
+export function GroupCard({ g, onOpen, onFav, ...props }: { g: any; onOpen?: () => void; onFav?: () => void; [key: string]: any }) {
+  return <button className="group-card" onClick={onOpen}>
     <span className="group-card-icon"><LuUsers size={20}/></span>
-    <span className="group-card-copy"><strong>{group.title || group.name || 'Groupe Telegram'}</strong><small>{group.username ? '@' + group.username : 'Groupe privé'}</small><span className="group-kind">Groupe</span></span>
+    <span className="group-card-copy"><strong>{g.title || g.name || 'Groupe Telegram'}</strong><small>{g.username ? '@' + g.username : 'Groupe privé'}</small><span className="group-kind">Groupe</span></span>
     <LuRadioTower size={16}/>
   </button>;
 }
