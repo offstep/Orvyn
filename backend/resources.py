@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import logging
 import html as html_lib
+import io
+import zipfile
 from html.parser import HTMLParser
 import os
 import shutil
@@ -195,6 +197,47 @@ def _html_message_rows(path: Path, resource_id: str):
         yield (resource_id, message_id, None, author, date, text, chat, None)
 
 
+
+def _zip_message_rows(path: Path, resource_id: str):
+    """Read a Telegram Desktop ZIP export without extracting files to disk."""
+    with zipfile.ZipFile(path) as archive:
+        entries = [item for item in archive.infolist() if not item.is_dir()]
+        if len(entries) > 10000:
+            raise ValueError("Archive ZIP trop complexe : limite de 10 000 fichiers.")
+        total_uncompressed = sum(item.file_size for item in entries)
+        if total_uncompressed > MAX_EXTRACTED_BYTES:
+            raise ValueError("Archive ZIP trop volumineuse après décompression (limite : 500 Mo).")
+        for item in entries:
+            name = item.filename.replace("\\", "/")
+            if name.startswith("/") or any(part == ".." for part in name.split("/")):
+                raise ValueError("Archive ZIP invalide : chemin de fichier interdit.")
+
+        json_entries = [item for item in entries if Path(item.filename).name.lower() == "result.json"]
+        if not json_entries:
+            json_entries = [item for item in entries if item.filename.lower().endswith(".json")]
+        if json_entries:
+            chosen = json_entries[0]
+            with archive.open(chosen) as raw:
+                payload = json.load(io.TextIOWrapper(raw, encoding="utf-8-sig"))
+            yield from _message_rows(payload, resource_id)
+            return
+
+        html_entries = [item for item in entries if Path(item.filename).name.lower() == "messages.html"]
+        if not html_entries:
+            html_entries = [item for item in entries if item.filename.lower().endswith((".html", ".htm"))]
+        if not html_entries:
+            raise ValueError("Aucun result.json ni fichier messages.html trouvé dans cette archive Telegram.")
+        for item in html_entries:
+            raw = archive.read(item)
+            try:
+                source = raw.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                source = raw.decode("cp1252")
+            parser = _TelegramHTMLParser(Path(item.filename).parent.name or path.stem)
+            parser.feed(source)
+            for message_id, author, date, text, chat in parser.rows:
+                yield (resource_id, message_id, None, author, date, text, chat, None)
+
 def build_router(current_user, data_dir: Path) -> APIRouter:
     def _index_resource(user_id: str, resource_id: str, filename: str, size: int, root: Path, original: Path, suffix: str):
         try:
@@ -203,8 +246,10 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                 rows = _message_rows(payload, resource_id)
             elif suffix in {".html", ".htm"}:
                 rows = _html_message_rows(original, resource_id)
+            elif suffix == ".zip":
+                rows = _zip_message_rows(original, resource_id)
             else:
-                raise ValueError("Format non pris en charge. Importe un fichier JSON ou HTML Telegram.")
+                raise ValueError("Format non pris en charge. Importe un export Telegram ZIP, JSON ou HTML.")
             conn = _db(data_dir, user_id)
             try:
                 count = 0
@@ -240,8 +285,8 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
     ):
         filename = Path(file.filename or "export.json").name[:180]
         suffix = Path(filename).suffix.lower()
-        if suffix not in {".json", ".html", ".htm"}:
-            raise HTTPException(status_code=415, detail="Importe uniquement un export Telegram JSON ou HTML (.json, .html, .htm).")
+        if suffix not in {".json", ".html", ".htm", ".zip"}:
+            raise HTTPException(status_code=415, detail="Importe un export Telegram ZIP, JSON ou HTML (.zip, .json, .html, .htm).")
         resource_id = str(uuid.uuid4())
         root, original = _paths(data_dir, user_id, resource_id)
         root.mkdir(parents=True, exist_ok=True)
