@@ -1155,3 +1155,10 @@ backend_text = backend_text.replace('"kind": "channel" if getattr(entity, "broad
 backend_path.write_text(backend_text)
 
 print("ORVYN mobile Library and Telegram groups flow restored")
+
+# Ensure the new mobile Library route is part of the RouteId type union.
+routes_path = p("src/shell/routes.ts")
+routes_text = routes_path.read_text()
+routes_text = routes_text.replace("'history' | 'account' | 'usage' | 'settings' | 'help' | 'bots';", "'history' | 'account' | 'usage' | 'settings' | 'help' | 'bots' | 'library';", 1)
+routes_path.write_text(routes_text)
+
