@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -45,8 +46,38 @@ def _read_connection() -> sqlite3.Connection | None:
         return None
     connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=10)
     connection.row_factory = sqlite3.Row
+    connection.create_function("orvyn_datetime", 1, _sortable_datetime, deterministic=True)
     connection.execute("PRAGMA query_only = ON")
     return connection
+
+
+def _sortable_datetime(value: Any) -> str:
+    """Normalize Telegram date strings to a lexically sortable UTC timestamp."""
+    raw = str(value or "").strip()
+    if not raw:
+        return "1:"
+    parsed: datetime | None = None
+    iso_value = raw[:-1] + "+00:00" if raw.endswith(("Z", "z")) else raw
+    try:
+        parsed = datetime.fromisoformat(iso_value)
+    except ValueError:
+        for fmt in (
+            "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M",
+            "%d/%m/%Y", "%d-%m-%Y %H:%M:%S", "%d-%m-%Y %H:%M",
+            "%d-%m-%Y", "%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M",
+            "%Y/%m/%d",
+        ):
+            try:
+                parsed = datetime.strptime(raw, fmt)
+                break
+            except ValueError:
+                continue
+    if parsed is None:
+        # Keep unrecognized values deterministic, but after valid parsed dates.
+        return "1:" + raw
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    return "0:" + parsed.strftime("%Y-%m-%dT%H:%M:%S.%f")
 
 
 def _empty() -> dict[str, Any]:
@@ -233,10 +264,13 @@ def get_context(
         ).fetchone()
         if not anchor:
             return {"found": False, **_empty()}
+        # Rank and fetch with the same parsed chronological key. Raw Telegram
+        # dates may be ISO strings or DD/MM/YYYY and must never be compared as text.
         rank = connection.execute(
             """SELECT COUNT(*) FROM global_messages
                WHERE owner_id = ? AND resource_id = ?
-                 AND (date < ? OR (date = ? AND id <= ?))""",
+                 AND (orvyn_datetime(date) < orvyn_datetime(?)
+                      OR (orvyn_datetime(date) = orvyn_datetime(?) AND id <= ?))""",
             (owner, resource_id, anchor["date"], anchor["date"], anchor["id"]),
         ).fetchone()[0]
         total = connection.execute(
@@ -250,7 +284,7 @@ def get_context(
             """SELECT owner_id, resource_id, message_id, author_id, author,
                       date, text, chat, reply_to
                FROM global_messages WHERE owner_id = ? AND resource_id = ?
-               ORDER BY date ASC, id ASC LIMIT ? OFFSET ?""",
+               ORDER BY orvyn_datetime(date) ASC, id ASC LIMIT ? OFFSET ?""",
             (owner, resource_id, wanted, offset),
         ).fetchall()
         messages = [_message_dict(row, compact) for row in rows]
