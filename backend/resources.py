@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import html as html_lib
 from html.parser import HTMLParser
 import os
@@ -224,6 +225,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             finally:
                 conn.close()
         except Exception as exc:
+            logging.exception("Resource indexing failed: user=%s resource=%s filename=%s", user_id, resource_id, filename)
             conn = _db(data_dir, user_id)
             try:
                 conn.execute("UPDATE resources SET status='failed', error=? WHERE id=?", (str(exc)[:500], resource_id))
@@ -416,6 +418,26 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         finally:
             conn.close()
 
+    async def reindex_resource(resource_id: str, background_tasks: BackgroundTasks, user_id: str = Depends(current_user)):
+        conn = _db(data_dir, user_id)
+        try:
+            row = conn.execute("SELECT filename,size_bytes,status FROM resources WHERE id=?", (resource_id,)).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Ressource introuvable.")
+            root, original = _paths(data_dir, user_id, resource_id)
+            if not original.exists():
+                raise HTTPException(status_code=404, detail="Fichier original introuvable sur le serveur. Supprime cette ressource et importe à nouveau le fichier JSON ou HTML.")
+            suffix = Path(row["filename"]).suffix.lower()
+            if suffix not in {".json", ".html", ".htm"}:
+                raise HTTPException(status_code=415, detail="Seuls les fichiers JSON et HTML peuvent être réindexés.")
+            conn.execute("DELETE FROM messages WHERE resource_id=?", (resource_id,))
+            conn.execute("UPDATE resources SET status='indexing', message_count=0, error=NULL WHERE id=?", (resource_id,))
+            conn.commit()
+            background_tasks.add_task(_index_resource, user_id, resource_id, row["filename"], row["size_bytes"], root, original, suffix)
+            return {"id": resource_id, "status": "indexing"}
+        finally:
+            conn.close()
+
     async def delete_resource(resource_id: str, user_id: str = Depends(current_user)):
         root, _ = _paths(data_dir, user_id, resource_id)
         conn = _db(data_dir, user_id)
@@ -435,5 +457,6 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
     router.add_api_route("/uploads/{upload_id}/complete", complete_upload, methods=["POST"])
     router.add_api_route("", list_resources, methods=["GET"])
     router.add_api_route("/{resource_id}/messages", search_messages, methods=["GET"])
+    router.add_api_route("/{resource_id}/reindex", reindex_resource, methods=["POST"])
     router.add_api_route("/{resource_id}", delete_resource, methods=["DELETE"])
     return router
