@@ -1276,3 +1276,63 @@ with styles_path.open("a") as styles:
  .resources-page .resource-library{margin-top:14px}
 }
 """)
+
+
+# Phase 16: resumable, 4 MiB chunked uploads. The server retains completed chunks if mobile networking drops.
+resources_path = p("src/pages/Resources.tsx")
+resources_text = resources_path.read_text()
+upload_start = resources_text.index("  const upload = async")
+upload_end = resources_text.index("\n\n  const remove", upload_start)
+new_upload = """  const upload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]; event.target.value = '';
+    if (!file) return;
+    if (file.size > 250 * 1024 * 1024) { setError('Fichier trop volumineux (limite : 250 Mo).'); return; }
+    setBusy(true); setError(null); setNotice(null); setUploadProgress({ sent: 0, total: file.size });
+    try {
+      const listing = await request<{ uploads: Array<{ upload_id: string; filename: string; size_bytes: number; last_modified: number; chunk_size: number; uploaded_chunks: number[] }> }>('/resources/uploads');
+      let session = listing.uploads.find((item) => item.filename === file.name && item.size_bytes === file.size && item.last_modified === file.lastModified);
+      if (!session) {
+        session = await request<{ upload_id: string; chunk_size: number; uploaded_chunks: number[] }>('/resources/uploads', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: file.name, size_bytes: file.size, last_modified: file.lastModified }),
+        }).then((item) => ({ ...item, filename: file.name, size_bytes: file.size, last_modified: file.lastModified }));
+      }
+      const chunkSize = session.chunk_size;
+      const totalChunks = Math.ceil(file.size / chunkSize);
+      const completed = new Set(session.uploaded_chunks);
+      let sentBytes = [...completed].reduce((sum, index) => sum + Math.min(chunkSize, file.size - index * chunkSize), 0);
+      setUploadProgress({ sent: sentBytes, total: file.size });
+      for (let index = 0; index < totalChunks; index++) {
+        if (completed.has(index)) continue;
+        const chunk = file.slice(index * chunkSize, Math.min(file.size, (index + 1) * chunkSize));
+        await new Promise<void>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open('PUT', API_URL + '/resources/uploads/' + session!.upload_id + '/chunks/' + index);
+          void supabase.auth.getSession().then(({ data, error }) => {
+            if (error || !data.session?.access_token) { reject(new Error('Session ORVYN expirée. Reconnecte-toi.')); return; }
+            xhr.setRequestHeader('Authorization', 'Bearer ' + data.session.access_token);
+            xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+            xhr.upload.onprogress = (progress) => { if (progress.lengthComputable) setUploadProgress({ sent: sentBytes + progress.loaded, total: file.size }); };
+            xhr.onerror = () => reject(new Error('Connexion interrompue. Les blocs déjà envoyés sont conservés ; sélectionne à nouveau le même fichier pour reprendre.'));
+            xhr.onload = () => {
+              if (xhr.status >= 200 && xhr.status < 300) resolve();
+              else { let message = 'Échec de l’envoi du bloc ' + (index + 1) + '.'; try { message = JSON.parse(xhr.responseText).detail || message; } catch {} reject(new Error(message)); }
+            };
+            xhr.send(chunk);
+          }).catch(reject);
+        });
+        completed.add(index); sentBytes += chunk.size;
+        setUploadProgress({ sent: sentBytes, total: file.size });
+      }
+      const result = await request<{ id: string; filename: string; status: string }>('/resources/uploads/' + session.upload_id + '/complete', { method: 'POST' });
+      setUploadProgress({ sent: file.size, total: file.size });
+      await refresh(); setSelected(result.id); setQuery(''); setAuthor(''); setMessages([]); setTotal(0);
+      setNotice('Fichier reçu. Son indexation continue sur le serveur. Tu peux quitter cette page et revenir plus tard.');
+    } catch (e) {
+      setNotice('Les blocs déjà envoyés sont conservés. Pour reprendre, sélectionne à nouveau exactement le même fichier.');
+      setError(e instanceof Error ? e.message : 'Import impossible.');
+    } finally { setBusy(false); setUploadProgress(null); }
+  };"""
+resources_text = resources_text[:upload_start] + new_upload + resources_text[upload_end:]
+resources_text = resources_text.replace("Garde cette page ouverte jusqu’à la fin de l’envoi.", "Les blocs envoyés sont sauvegardés. Si la connexion coupe, sélectionne à nouveau le même fichier pour reprendre.")
+resources_path.write_text(resources_text)
