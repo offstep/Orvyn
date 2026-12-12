@@ -505,10 +505,11 @@ async def telegram_groups(user_id: str = Depends(current_user)):
 
 async def _get_accessible_group(client: TelegramClient, group_id: int):
     """Resolve a group only if it appears in this user's own Telegram dialogs."""
-    async for dialog in client.iter_dialogs():
+    async for dialog in client.iter_dialogs(limit=None):
         entity = dialog.entity
         is_group = isinstance(entity, types.Chat) or (
-            isinstance(entity, types.Channel) and getattr(entity, "megagroup", False)
+            isinstance(entity, types.Channel)
+            and (getattr(entity, "megagroup", False) or getattr(entity, "gigagroup", False))
         )
         if dialog.id == group_id and is_group:
             return entity
