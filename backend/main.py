@@ -39,8 +39,6 @@ try:
 except ImportError:  # Running as `uvicorn main:app` from the backend directory.
     from mcp_server import mcp as orvyn_mcp
 
-from mcp.server.transport_security import TransportSecuritySettings
-
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 API_ID = int(os.environ.get("TELEGRAM_API_ID", "0"))
 API_HASH = os.environ.get("TELEGRAM_API_HASH", "")
@@ -58,16 +56,7 @@ JWT_ISSUER = f"{SUPABASE_URL}/auth/v1"
 JWKS_URL = f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json"
 
 fernet = Fernet(ENCRYPTION_KEY)
-mcp_http_app = orvyn_mcp.streamable_http_app(
-    json_response=True,
-    stateless_http=True,
-    transport_security=TransportSecuritySettings(
-        allowed_hosts=[
-            "orvyn-telegram-api-production.up.railway.app",
-            "orvyn-telegram-api-production.up.railway.app:*",
-        ]
-    ),
-)
+mcp_http_app = orvyn_mcp.streamable_http_app()
 
 
 @contextlib.asynccontextmanager
