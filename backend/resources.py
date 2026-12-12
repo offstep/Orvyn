@@ -604,8 +604,8 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         try:
             clauses, params = ["1=1"], []
             if q.strip():
-                clauses.append("text LIKE ? ESCAPE '\\\\'")
-                params.append("%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+                clauses.append("instr(lower(text), lower(?)) > 0")
+                params.append(q.strip())
             if author.strip():
                 clauses.append("(author LIKE ? OR author_id=?)")
                 params.extend(["%" + author.strip() + "%", author.strip()])
@@ -658,6 +658,13 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             conn.commit()
         finally:
             conn.close()
+        shared = _global_db(data_dir)
+        try:
+            shared.execute("DELETE FROM global_messages WHERE owner_id=? AND resource_id=?", (str(uuid.UUID(user_id)), resource_id))
+            shared.execute("DELETE FROM global_resources WHERE owner_id=? AND resource_id=?", (str(uuid.UUID(user_id)), resource_id))
+            shared.commit()
+        finally:
+            shared.close()
         shutil.rmtree(root, ignore_errors=True)
         return {"deleted": True}
 
