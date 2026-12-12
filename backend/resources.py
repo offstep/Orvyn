@@ -325,8 +325,8 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
     async def init_upload(body: UploadInit, user_id: str = Depends(current_user)):
         filename = Path(body.filename).name[:180]
         suffix = Path(filename).suffix.lower()
-        if suffix not in {".json", ".html", ".htm"}:
-            raise HTTPException(status_code=415, detail="Importe uniquement un export Telegram JSON ou HTML (.json, .html, .htm).")
+        if suffix not in {".json", ".html", ".htm", ".zip"}:
+            raise HTTPException(status_code=415, detail="Importe un export Telegram ZIP, JSON ou HTML (.zip, .json, .html, .htm).")
         user_root = data_dir / "resource_uploads" / str(uuid.UUID(user_id))
         user_root.mkdir(parents=True, exist_ok=True)
         # Reuse a still-valid upload for the same exact file, enabling resume after reload.
@@ -473,7 +473,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             if not original.exists():
                 raise HTTPException(status_code=404, detail="Fichier original introuvable sur le serveur. Supprime cette ressource et importe à nouveau le fichier JSON ou HTML.")
             suffix = Path(row["filename"]).suffix.lower()
-            if suffix not in {".json", ".html", ".htm"}:
+            if suffix not in {".json", ".html", ".htm", ".zip"}:
                 raise HTTPException(status_code=415, detail="Seuls les fichiers JSON et HTML peuvent être réindexés.")
             conn.execute("DELETE FROM messages WHERE resource_id=?", (resource_id,))
             conn.execute("UPDATE resources SET status='indexing', message_count=0, error=NULL WHERE id=?", (resource_id,))
