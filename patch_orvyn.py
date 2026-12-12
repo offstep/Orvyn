@@ -1338,3 +1338,11 @@ new_upload = """  const upload = async (event: ChangeEvent<HTMLInputElement>) =>
 resources_text = resources_text[:upload_start] + new_upload + resources_text[upload_end:]
 resources_text = resources_text.replace("Garde cette page ouverte jusqu’à la fin de l’envoi.", "Les blocs envoyés sont sauvegardés. Si la connexion coupe, sélectionne à nouveau le même fichier pour reprendre.")
 resources_path.write_text(resources_text)
+
+
+# Phase 17: Telegram resource imports are JSON/HTML only (ZIP is deliberately unsupported).
+resources_path = p("src/pages/Resources.tsx")
+resources_text = resources_path.read_text()
+resources_text = resources_text.replace('accept=".json,.zip,application/json,application/zip"', 'accept=".json,.html,.htm,application/json,text/html"')
+resources_text = resources_text.replace('Ajoute un export JSON Telegram ou un ZIP contenant result.json. Taille maximale : 250 Mo.', 'Ajoute un export Telegram JSON ou HTML. Taille maximale : 250 Mo.')
+resources_path.write_text(resources_text)
