@@ -935,3 +935,223 @@ replace("src/App.tsx",
 
 # Telegram Bot API management screen
 p("src/screens/Bots.tsx").write_text("import { useEffect, useState, type FormEvent } from 'react';\nimport { LuBot, LuPlug, LuSend, LuTrash2, LuShieldCheck, LuExternalLink } from 'react-icons/lu';\nimport { PageHeader } from '../shell/Shell';\nimport { api } from '../services/telegram-api';\n\ntype BotInfo = { id: string; username?: string | null; first_name?: string | null; is_bot?: boolean };\ntype BotStatus = { connected: boolean; bot: BotInfo | null };\n\nexport function BotsScreen() {\n  const [status, setStatus] = useState<BotStatus>({ connected: false, bot: null });\n  const [token, setToken] = useState('');\n  const [chatId, setChatId] = useState('');\n  const [message, setMessage] = useState('');\n  const [busy, setBusy] = useState(false);\n  const [error, setError] = useState('');\n  const [notice, setNotice] = useState('');\n\n  const refresh = async () => {\n    try { setStatus(await api<BotStatus>('/telegram/bot/status')); }\n    catch (e) { setError(e instanceof Error ? e.message : 'Impossible de vérifier le bot.'); }\n  };\n  useEffect(() => { void refresh(); }, []);\n\n  const connect = async (e: FormEvent) => {\n    e.preventDefault(); setBusy(true); setError(''); setNotice('');\n    try {\n      const result = await api<{ connected: boolean; bot: BotInfo }>('/telegram/bot/connect', 'POST', { token: token.trim() });\n      setStatus({ connected: result.connected, bot: result.bot }); setToken('');\n      setNotice('Bot connecté et vérifié auprès de Telegram.');\n    } catch (e) { setError(e instanceof Error ? e.message : 'Connexion impossible.'); }\n    finally { setBusy(false); }\n  };\n\n  const send = async (e: FormEvent) => {\n    e.preventDefault(); setBusy(true); setError(''); setNotice('');\n    try {\n      await api('/telegram/bot/send', 'POST', { chat_id: chatId.trim(), text: message });\n      setNotice('Message envoyé par le bot.'); setMessage('');\n    } catch (e) { setError(e instanceof Error ? e.message : 'Envoi impossible.'); }\n    finally { setBusy(false); }\n  };\n\n  const disconnect = async () => {\n    setBusy(true); setError(''); setNotice('');\n    try { await api('/telegram/bot/disconnect', 'DELETE'); setStatus({ connected: false, bot: null }); setNotice('Bot déconnecté.'); }\n    catch (e) { setError(e instanceof Error ? e.message : 'Déconnexion impossible.'); }\n    finally { setBusy(false); }\n  };\n\n  return <>\n    <PageHeader eyebrow=\"Services Telegram\" title=\"Bots Telegram\" subtitle=\"Connectez un bot existant ou créez-en un avec BotFather, puis gérez-le depuis ORVYN.\" />\n    <section className=\"panel\">\n      <div className=\"panel-head\"><h2><LuBot size={18} /> Connexion du bot</h2><span className=\"panel-sub\">{status.connected ? 'Connecté' : 'Non connecté'}</span></div>\n      {status.connected && status.bot ? <div className=\"pad\">\n        <div className=\"bot-connected\"><LuShieldCheck size={22} /><div><strong>{status.bot.first_name || 'Bot Telegram'}</strong><span>@{status.bot.username || 'username indisponible'} · ID {status.bot.id}</span></div></div>\n        <button className=\"btn danger\" disabled={busy} onClick={() => void disconnect()}><LuTrash2 size={16} /> Déconnecter ce bot</button>\n      </div> : <form className=\"pad inv-form\" onSubmit={connect}>\n        <label className=\"field-label\">Token du bot</label>\n        <input className=\"text-input\" type=\"password\" autoComplete=\"off\" value={token} onChange={e => setToken(e.target.value)} placeholder=\"123456789:AA...\" required />\n        <p className=\"muted-text\">Le token est vérifié avec Telegram puis chiffré côté serveur. Il ne sera plus affiché après l’enregistrement.</p>\n        <button className=\"btn primary\" disabled={busy || !token.trim()}><LuPlug size={16} /> {busy ? 'Connexion…' : 'Connecter le bot'}</button>\n      </form>}\n    </section>\n\n    <section className=\"panel\">\n      <div className=\"panel-head\"><h2><LuSend size={18} /> Envoyer un message</h2></div>\n      <form className=\"pad inv-form\" onSubmit={send}>\n        <label className=\"field-label\">Chat ID ou @canal</label>\n        <input className=\"text-input\" value={chatId} onChange={e => setChatId(e.target.value)} placeholder=\"Ex. 123456789\" required disabled={!status.connected} />\n        <label className=\"field-label\">Message</label>\n        <textarea className=\"text-input\" rows={4} maxLength={4096} value={message} onChange={e => setMessage(e.target.value)} placeholder=\"Votre message…\" required disabled={!status.connected} />\n        <button className=\"btn primary\" disabled={busy || !status.connected || !chatId.trim() || !message.trim()}><LuSend size={16} /> Envoyer</button>\n        <p className=\"muted-text\">Le destinataire doit d’abord démarrer le bot avec /start. Pour écrire dans un canal, le bot doit y avoir les droits nécessaires.</p>\n      </form>\n    </section>\n\n    <section className=\"panel\">\n      <div className=\"panel-head\"><h2>Créer ton propre bot</h2></div>\n      <div className=\"pad\">\n        <ol className=\"bot-steps\">\n          <li>Ouvre <a href=\"https://t.me/BotFather\" target=\"_blank\" rel=\"noreferrer\">@BotFather <LuExternalLink size={13} /></a> dans Telegram.</li>\n          <li>Envoie <code>/newbot</code>, puis choisis un nom et un username se terminant par <code>bot</code>.</li>\n          <li>Copie le token fourni par BotFather et colle-le dans la section « Connexion du bot ».</li>\n        </ol>\n        <p className=\"muted-text\">ORVYN ne peut pas créer un bot à la place de BotFather. Ne partage jamais ton token dans une conversation ou un dépôt public.</p>\n      </div>\n    </section>\n    {error && <p className=\"form-error\" role=\"alert\">{error}</p>}\n    {notice && <p className=\"muted-text\" role=\"status\">{notice}</p>}\n  </>;\n}\n")
+
+
+# Phase 10: restore the real Telegram groups flow and expose the Library on mobile.
+# The packaged frontend is the source of truth for GitHub Pages; keep all changes here.
+routes_path = p("src/shell/routes.ts")
+routes_text = routes_path.read_text()
+if "id: 'library'" not in routes_text:
+    routes_text = routes_text.replace(
+        "  { id: 'groups', path: '/groupes', label: 'Groupes Telegram', Icon: LuUsers, section: 'Suivi' },",
+        "  { id: 'groups', path: '/groupes', label: 'Groupes Telegram', Icon: LuUsers, section: 'Suivi' },\n  { id: 'library', path: '/bibliotheque', label: 'Bibliothèque', Icon: LuBookOpen, section: 'Bibliothèque' },",
+        1,
+    )
+routes_text = routes_text.replace(
+    "LuCreditCard, LuBot } from 'react-icons/lu';",
+    "LuCreditCard, LuBot, LuBookOpen } from 'react-icons/lu';",
+    1,
+)
+routes_text = routes_text.replace(
+    "export const MOBILE_TABS: RouteId[] = ['overview', 'dossiers', 'messages', 'bots'];",
+    "export const MOBILE_TABS: RouteId[] = ['overview', 'dossiers', 'messages', 'library'];",
+    1,
+)
+routes_path.write_text(routes_text)
+
+app_path = p("src/App.tsx")
+app_text = app_path.read_text()
+if "import { LibraryPage } from './pages/Library';" not in app_text:
+    app_text = app_text.replace(
+        "import { GroupsPage } from './pages/Groups';",
+        "import { GroupsPage } from './pages/Groups';\nimport { LibraryPage } from './pages/Library';",
+        1,
+    )
+if "{route === 'library' && <LibraryPage />}" not in app_text:
+    app_text = app_text.replace(
+        "{route === 'groups' && <GroupsPage onConnect={connect} onOpenDossier={open} />}",
+        "{route === 'groups' && <GroupsPage onConnect={connect} onOpenDossier={open} />}\n          {route === 'library' && <LibraryPage onOpenGroups={() => go('groups')} />}",
+        1,
+    )
+app_path.write_text(app_text)
+
+# The old context was deliberately stubbed, so the Library could never load its groups.
+telegram_context = r'''import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { api, type Group } from '../services/telegram-api';
+
+export type TgState = 'checking' | 'disconnected' | 'connected' | 'unreachable';
+
+interface TelegramCtx {
+  state: TgState;
+  groups: Group[];
+  groupsLoading: boolean;
+  error: string | null;
+  refresh: () => Promise<void>;
+  loadGroups: (force?: boolean) => Promise<void>;
+  disconnect: () => Promise<void>;
+  lastSyncAt: string | null;
+}
+
+const Ctx = createContext<TelegramCtx | null>(null);
+
+export function TelegramProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<TgState>('checking');
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [groupsLoading, setGroupsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+
+  const loadGroups = useCallback(async (force = false) => {
+    if (groupsLoading) return;
+    if (!force && groups.length > 0) return;
+    setGroupsLoading(true);
+    setError(null);
+    try {
+      const result = await api<{ groups: Group[] }>('/telegram/groups');
+      setGroups(Array.isArray(result.groups) ? result.groups : []);
+      setLastSyncAt(new Date().toISOString());
+      setState('connected');
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Impossible de récupérer les groupes Telegram.';
+      setError(message);
+      if (/session|reconnect|401/i.test(message)) setState('disconnected');
+      throw e;
+    } finally {
+      setGroupsLoading(false);
+    }
+  }, [groupsLoading, groups.length]);
+
+  const refresh = useCallback(async () => {
+    setError(null);
+    try {
+      const result = await api<{ connected: boolean }>('/telegram/status');
+      setState(result.connected ? 'connected' : 'disconnected');
+      if (!result.connected) {
+        setGroups([]);
+        setLastSyncAt(null);
+      }
+    } catch (e) {
+      setState('unreachable');
+      setError(e instanceof Error ? e.message : 'Serveur indisponible.');
+    }
+  }, []);
+
+  const disconnect = useCallback(async () => {
+    await api('/telegram/disconnect', 'DELETE');
+    setGroups([]);
+    setLastSyncAt(null);
+    setState('disconnected');
+  }, []);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const value = useMemo(() => ({
+    state, groups, groupsLoading, error, refresh, loadGroups, disconnect, lastSyncAt,
+  }), [state, groups, groupsLoading, error, refresh, loadGroups, disconnect, lastSyncAt]);
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useTelegram(): TelegramCtx {
+  const context = useContext(Ctx);
+  if (!context) throw new Error('useTelegram doit être utilisé dans <TelegramProvider>');
+  return context;
+}
+'''
+p("src/telegram/TelegramContext.tsx").write_text(telegram_context)
+
+library_page = r'''import { useEffect, useMemo, useState } from 'react';
+import { LuBookOpen, LuFolderPlus, LuHeart, LuRefreshCw, LuUsers, LuTrash2, LuArrowRight } from 'react-icons/lu';
+import { PageHeader } from '../shell/Shell';
+import { EmptyState, Spinner } from '../components/ui';
+import { useLibrary } from '../store/library';
+import { useTelegram } from '../telegram/TelegramContext';
+
+export function LibraryPage({ onOpenGroups }: { onOpenGroups: () => void }) {
+  const { groups, groupsLoading, error, loadGroups } = useTelegram();
+  const { favorites, collections, isFavorite, toggleFavorite, createCollection, deleteCollection, toggleInCollection } = useLibrary();
+  const [name, setName] = useState('');
+  const [selectedCollection, setSelectedCollection] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => { void loadGroups().catch(() => undefined); }, [loadGroups]);
+
+  const favoriteGroups = useMemo(() => groups.filter(group => favorites.includes(group.id)), [groups, favorites]);
+  const activeCollection = collections.find(collection => collection.id === selectedCollection) || null;
+  const create = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!name.trim()) return;
+    const item = createCollection(name.trim());
+    setSelectedCollection(item.id);
+    setName('');
+    setNotice('Collection créée sur cet appareil.');
+  };
+
+  return <>
+    <PageHeader eyebrow="Espace personnel" title="Bibliothèque" subtitle="Retrouvez vos groupes favoris et organisez-les dans vos collections privées." actions={<button className="btn ghost" onClick={() => void loadGroups(true)} disabled={groupsLoading}><LuRefreshCw size={16}/> Actualiser</button>} />
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {notice && <p className="muted-text" role="status">{notice}</p>}
+    <section className="panel">
+      <div className="panel-head"><h2><LuHeart size={18}/> Groupes favoris</h2><span className="panel-sub">{favorites.length}</span></div>
+      {groupsLoading && !groups.length ? <div className="pad"><Spinner/> Chargement des groupes Telegram…</div> :
+        favoriteGroups.length ? <ul className="rows">{favoriteGroups.map(group => <li key={group.id}><span className="mini-icon k-observation"><LuUsers size={16}/></span><span className="rows-main"><strong>{group.title}</strong><small>{group.username ? '@' + group.username : 'Groupe privé'}</small></span><button className="icon-btn" onClick={() => toggleFavorite(group.id)} aria-label="Retirer des favoris"><LuHeart size={16}/></button></li>)}</ul> :
+        <EmptyState icon={LuHeart} title="Aucun favori pour le moment" text="Ouvrez Groupes Telegram et appuyez sur le cœur d’un groupe pour l’ajouter ici." action={<button className="btn ghost" onClick={onOpenGroups}>Voir mes groupes <LuArrowRight size={15}/></button>}/>}
+    </section>
+    <section className="panel">
+      <div className="panel-head"><h2><LuBookOpen size={18}/> Mes collections</h2><span className="panel-sub">{collections.length}</span></div>
+      <form className="pad inv-form" onSubmit={create}>
+        <label className="input-wrap"><input value={name} onChange={event => setName(event.target.value)} placeholder="Nom de la nouvelle collection…" maxLength={60}/></label>
+        <button className="btn primary" disabled={!name.trim()}><LuFolderPlus size={16}/> Créer une collection</button>
+      </form>
+      {!collections.length ? <EmptyState icon={LuBookOpen} title="Votre bibliothèque est vide" text="Créez une collection pour classer vos groupes Telegram."/> :
+        <div className="pad library-collections">{collections.map(collection => <article className="panel library-collection" key={collection.id}>
+          <div className="panel-head"><button className="link-btn" onClick={() => setSelectedCollection(collection.id)}><strong>{collection.name}</strong> · {collection.groupIds.length} groupe(s)</button><button className="icon-btn" onClick={() => { deleteCollection(collection.id); if (selectedCollection === collection.id) setSelectedCollection(null); }} aria-label="Supprimer la collection"><LuTrash2 size={16}/></button></div>
+          {selectedCollection === collection.id && <div className="pad">
+            {groups.map(group => <label className="library-check" key={group.id}><input type="checkbox" checked={collection.groupIds.includes(group.id)} onChange={() => toggleInCollection(collection.id, group.id)}/><span>{group.title}</span></label>)}
+            {!groups.length && <p className="muted-text">Aucun groupe chargé. Actualisez les groupes Telegram.</p>}
+          </div>}
+        </article>)}</div>}
+    </section>
+    <section className="panel">
+      <div className="panel-head"><h2><LuUsers size={18}/> Accès rapide</h2></div>
+      <div className="pad"><p className="muted-text">La Bibliothèque conserve vos favoris et collections sur cet appareil, dans votre espace utilisateur. Les messages Telegram restent consultés depuis l’écran Groupes.</p><button className="btn secondary" onClick={onOpenGroups}>Ouvrir Groupes Telegram <LuArrowRight size={15}/></button></div>
+    </section>
+  </>;
+}
+'''
+p("src/pages/Library.tsx").write_text(library_page)
+
+# The group page gets an explicit favorite action, connected to the same Library.
+groups_path = p("src/pages/Groups.tsx")
+groups_text = groups_path.read_text()
+if "useLibrary" not in groups_text:
+    groups_text = groups_text.replace(
+        "import { api } from '../services/telegram-api';",
+        "import { api } from '../services/telegram-api';\nimport { useLibrary } from '../store/library';",
+        1,
+    )
+    groups_text = groups_text.replace(
+        "  const [groups, setGroups] = useState<TelegramGroup[]>([]);",
+        "  const { isFavorite, toggleFavorite } = useLibrary();\n  const [groups, setGroups] = useState<TelegramGroup[]>([]);",
+        1,
+    )
+    groups_text = groups_text.replace(
+        "<LuRadioTower size={16}/>\n      </button>)}</div>}",
+        "<span className=\"group-card-actions\"><button type=\"button\" className=\"icon-btn\" aria-label={isFavorite(group.id) ? 'Retirer des favoris' : 'Ajouter aux favoris'} onClick={event => { event.stopPropagation(); toggleFavorite(group.id); }}><span aria-hidden=\"true\">{isFavorite(group.id) ? '♥' : '♡'}</span></button><LuRadioTower size={16}/></span>\n      </button>)}</div>}",
+        1,
+    )
+groups_path.write_text(groups_text)
+
+# Keep the packaged API's group enumeration unbounded and include basic groups + megagroups,
+# but never broadcast channels.
+backend_path = p("backend/main.py")
+backend_text = backend_path.read_text()
+backend_text = backend_text.replace("from telethon import TelegramClient", "from telethon import TelegramClient\nfrom telethon.tl import types", 1)
+backend_text = backend_text.replace("async for dialog in client.iter_dialogs():", "async for dialog in client.iter_dialogs(limit=None):", 1)
+old_filter = '            if getattr(entity, "megagroup", False) or getattr(entity, "broadcast", False):'
+new_filter = '            if isinstance(entity, types.Chat) or (isinstance(entity, types.Channel) and (getattr(entity, "megagroup", False) or getattr(entity, "gigagroup", False))):'
+backend_text = backend_text.replace(old_filter, new_filter, 1)
+backend_text = backend_text.replace('"kind": "channel" if getattr(entity, "broadcast", False) else "group",', '"kind": "group",', 1)
+backend_path.write_text(backend_text)
+
+print("ORVYN mobile Library and Telegram groups flow restored")
