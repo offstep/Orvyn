@@ -50,37 +50,54 @@ export function ResourcesPage() {
   };
 
   const upload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
+    const file = event.target.files?.[0]; event.target.value = '';
     if (!file) return;
     if (file.size > 250 * 1024 * 1024) { setError('Fichier trop volumineux (limite : 250 Mo).'); return; }
     setBusy(true); setError(null); setNotice(null); setUploadProgress({ sent: 0, total: file.size });
     try {
-      const { data, error } = await supabase.auth.getSession();
-      if (error || !data.session?.access_token) throw new Error('Session ORVYN expirée. Reconnecte-toi.');
-      const body = new FormData(); body.append('file', file);
-      const result = await new Promise<{ id: string; filename: string; status: string }>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open('POST', API_URL + '/resources');
-        xhr.setRequestHeader('Authorization', 'Bearer ' + data.session!.access_token);
-        xhr.upload.onprogress = (progress) => {
-          if (progress.lengthComputable) setUploadProgress({ sent: progress.loaded, total: progress.total });
-        };
-        xhr.onerror = () => reject(new Error('Connexion interrompue pendant l’envoi. Le fichier n’a pas été confirmé par le serveur.'));
-        xhr.onabort = () => reject(new Error('Envoi interrompu.'));
-        xhr.onload = () => {
-          const payload = JSON.parse(xhr.responseText || '{}');
-          if (xhr.status < 200 || xhr.status >= 300) reject(new Error(payload.detail || 'Échec de l’import.'));
-          else resolve(payload);
-        };
-        xhr.send(body);
-      });
+      const listing = await request<{ uploads: Array<{ upload_id: string; filename: string; size_bytes: number; last_modified: number; chunk_size: number; uploaded_chunks: number[] }> }>('/resources/uploads');
+      let session = listing.uploads.find((item) => item.filename === file.name && item.size_bytes === file.size && item.last_modified === file.lastModified);
+      if (!session) {
+        session = await request<{ upload_id: string; chunk_size: number; uploaded_chunks: number[] }>('/resources/uploads', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: file.name, size_bytes: file.size, last_modified: file.lastModified }),
+        }).then((item) => ({ ...item, filename: file.name, size_bytes: file.size, last_modified: file.lastModified }));
+      }
+      const chunkSize = session.chunk_size;
+      const totalChunks = Math.ceil(file.size / chunkSize);
+      const completed = new Set(session.uploaded_chunks);
+      let sentBytes = [...completed].reduce((sum, index) => sum + Math.min(chunkSize, file.size - index * chunkSize), 0);
+      setUploadProgress({ sent: sentBytes, total: file.size });
+      for (let index = 0; index < totalChunks; index++) {
+        if (completed.has(index)) continue;
+        const chunk = file.slice(index * chunkSize, Math.min(file.size, (index + 1) * chunkSize));
+        await new Promise<void>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open('PUT', API_URL + '/resources/uploads/' + session!.upload_id + '/chunks/' + index);
+          void supabase.auth.getSession().then(({ data, error }) => {
+            if (error || !data.session?.access_token) { reject(new Error('Session ORVYN expirée. Reconnecte-toi.')); return; }
+            xhr.setRequestHeader('Authorization', 'Bearer ' + data.session.access_token);
+            xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+            xhr.upload.onprogress = (progress) => { if (progress.lengthComputable) setUploadProgress({ sent: sentBytes + progress.loaded, total: file.size }); };
+            xhr.onerror = () => reject(new Error('Connexion interrompue. Les blocs déjà envoyés sont conservés ; sélectionne à nouveau le même fichier pour reprendre.'));
+            xhr.onload = () => {
+              if (xhr.status >= 200 && xhr.status < 300) resolve();
+              else { let message = 'Échec de l’envoi du bloc ' + (index + 1) + '.'; try { message = JSON.parse(xhr.responseText).detail || message; } catch {} reject(new Error(message)); }
+            };
+            xhr.send(chunk);
+          }).catch(reject);
+        });
+        completed.add(index); sentBytes += chunk.size;
+        setUploadProgress({ sent: sentBytes, total: file.size });
+      }
+      const result = await request<{ id: string; filename: string; status: string }>('/resources/uploads/' + session.upload_id + '/complete', { method: 'POST' });
       setUploadProgress({ sent: file.size, total: file.size });
-      await refresh(); setSelected(result.id); setQuery(''); setAuthor('');
-      setMessages([]); setTotal(0);
-      setNotice('Fichier reçu. Son indexation continue sur le serveur : tu peux quitter cette page et revenir plus tard.');
-    } catch (e) { setNotice(null); setError(e instanceof Error ? e.message : 'Import impossible.'); }
-    finally { setBusy(false); setUploadProgress(null); }
+      await refresh(); setSelected(result.id); setQuery(''); setAuthor(''); setMessages([]); setTotal(0);
+      setNotice('Fichier reçu. Son indexation continue sur le serveur. Tu peux quitter cette page et revenir plus tard.');
+    } catch (e) {
+      setNotice('Les blocs déjà envoyés sont conservés. Pour reprendre, sélectionne à nouveau exactement le même fichier.');
+      setError(e instanceof Error ? e.message : 'Import impossible.');
+    } finally { setBusy(false); setUploadProgress(null); }
   };
 
   const remove = async (resource: Resource) => {
@@ -96,7 +113,7 @@ export function ResourcesPage() {
     <PageHeader eyebrow="Bibliothèque privée" title="Ressources" subtitle="Importe tes exports Telegram pour les rechercher et les analyser sans les renvoyer à chaque enquête."
       actions={<label className="btn primary resource-upload"><LuUpload size={17}/> Importer un export<input type="file" accept=".json,.zip,application/json,application/zip" onChange={upload} disabled={busy}/></label>} />
     <div className="resource-assurance"><LuShieldCheck size={18}/><span>Ressources isolées par compte ORVYN. Le fichier original est conservé sur le stockage serveur privé jusqu’à sa suppression.</span></div>
-    {uploadProgress && <div className="resource-upload-progress"><div className="resource-progress-head"><strong>Envoi vers ORVYN</strong><span>{sizeLabel(uploadProgress.sent)} / {sizeLabel(uploadProgress.total)} · {Math.round(uploadProgress.total ? uploadProgress.sent / uploadProgress.total * 100 : 0)}%</span></div><div className="resource-progress-track"><span style={{ width: (uploadProgress.total ? uploadProgress.sent / uploadProgress.total * 100 : 0) + '%' }}/></div><small>Garde cette page ouverte jusqu’à la fin de l’envoi.</small></div>}
+    {uploadProgress && <div className="resource-upload-progress"><div className="resource-progress-head"><strong>Envoi vers ORVYN</strong><span>{sizeLabel(uploadProgress.sent)} / {sizeLabel(uploadProgress.total)} · {Math.round(uploadProgress.total ? uploadProgress.sent / uploadProgress.total * 100 : 0)}%</span></div><div className="resource-progress-track"><span style={{ width: (uploadProgress.total ? uploadProgress.sent / uploadProgress.total * 100 : 0) + '%' }}/></div><small>Les blocs envoyés sont sauvegardés. Si la connexion coupe, sélectionne à nouveau le même fichier pour reprendre.</small></div>}
     {notice && <div className="resource-notice">{notice}</div>}
     {error && <div className="resource-error">{error}</div>}
     <section className="panel resource-library">
