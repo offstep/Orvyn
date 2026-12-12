@@ -1297,9 +1297,11 @@ new_upload = """  const upload = async (event: ChangeEvent<HTMLInputElement>) =>
           body: JSON.stringify({ filename: file.name, size_bytes: file.size, last_modified: file.lastModified }),
         }).then((item) => ({ ...item, filename: file.name, size_bytes: file.size, last_modified: file.lastModified }));
       }
-      const chunkSize = session.chunk_size;
+      if (!session) throw new Error('Impossible de créer la session de reprise.');
+      const activeSession = session;
+      const chunkSize = activeSession.chunk_size;
       const totalChunks = Math.ceil(file.size / chunkSize);
-      const completed = new Set(session.uploaded_chunks);
+      const completed = new Set(activeSession.uploaded_chunks);
       let sentBytes = [...completed].reduce((sum, index) => sum + Math.min(chunkSize, file.size - index * chunkSize), 0);
       setUploadProgress({ sent: sentBytes, total: file.size });
       for (let index = 0; index < totalChunks; index++) {
@@ -1307,7 +1309,7 @@ new_upload = """  const upload = async (event: ChangeEvent<HTMLInputElement>) =>
         const chunk = file.slice(index * chunkSize, Math.min(file.size, (index + 1) * chunkSize));
         await new Promise<void>((resolve, reject) => {
           const xhr = new XMLHttpRequest();
-          xhr.open('PUT', API_URL + '/resources/uploads/' + session!.upload_id + '/chunks/' + index);
+          xhr.open('PUT', API_URL + '/resources/uploads/' + activeSession.upload_id + '/chunks/' + index);
           void supabase.auth.getSession().then(({ data, error }) => {
             if (error || !data.session?.access_token) { reject(new Error('Session ORVYN expirée. Reconnecte-toi.')); return; }
             xhr.setRequestHeader('Authorization', 'Bearer ' + data.session.access_token);
@@ -1324,7 +1326,7 @@ new_upload = """  const upload = async (event: ChangeEvent<HTMLInputElement>) =>
         completed.add(index); sentBytes += chunk.size;
         setUploadProgress({ sent: sentBytes, total: file.size });
       }
-      const result = await request<{ id: string; filename: string; status: string }>('/resources/uploads/' + session.upload_id + '/complete', { method: 'POST' });
+      const result = await request<{ id: string; filename: string; status: string }>('/resources/uploads/' + activeSession.upload_id + '/complete', { method: 'POST' });
       setUploadProgress({ sent: file.size, total: file.size });
       await refresh(); setSelected(result.id); setQuery(''); setAuthor(''); setMessages([]); setTotal(0);
       setNotice('Fichier reçu. Son indexation continue sur le serveur. Tu peux quitter cette page et revenir plus tard.');
