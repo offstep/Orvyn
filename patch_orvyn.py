@@ -1181,17 +1181,9 @@ if "useEffect(() => { if (tg.state === 'connected'" not in account_text:
     )
 account_path.write_text(account_text)
 
-# Do not nest a button inside the clickable group card; keep group selection accessible.
-groups_path = p("src/pages/Groups.tsx")
-groups_text = groups_path.read_text()
-groups_text = groups_text.replace("import { useLibrary } from '../store/library';\n", "", 1)
-groups_text = groups_text.replace("  const { isFavorite, toggleFavorite } = useLibrary();\n", "", 1)
-groups_text = groups_text.replace(
-    '<span className="group-card-actions"><button type="button" className="icon-btn" aria-label={isFavorite(group.id) ? \\'Retirer des favoris\\' : \\'Ajouter aux favoris\\'} onClick={event => { event.stopPropagation(); toggleFavorite(group.id); }}><span aria-hidden="true">{isFavorite(group.id) ? \\'♥\\' : \\'♡\\'}</span></button><LuRadioTower size={16}/></span>',
-    '<LuRadioTower size={16}/>',
-    1,
-)
-groups_path.write_text(groups_text)
+# Group cards remain single-click targets; no nested action buttons are injected.
+
+
 
 print("ORVYN account Resources entry added")
 
