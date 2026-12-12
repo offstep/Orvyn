@@ -1213,3 +1213,13 @@ groups_text = groups_text.replace(
 groups_path.write_text(groups_text)
 
 print("ORVYN account Resources entry added")
+
+# Phase 13: expose the Suivi section in the mobile More menu so Groupes Telegram is reachable.
+shell_path = p("src/shell/Shell.tsx")
+shell_text = shell_path.read_text()
+shell_text = shell_text.replace(
+    "const SECTIONS = ['Espace', 'Bibliothèque', 'Analyse', 'Compte'];",
+    "const SECTIONS = ['Espace', 'Suivi', 'Bibliothèque', 'Analyse', 'Compte'];",
+    1,
+)
+shell_path.write_text(shell_text)
