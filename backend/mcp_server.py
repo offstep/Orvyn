@@ -24,6 +24,14 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", "/data/sessions"))
 
 
 def _read_connection() -> sqlite3.Connection | None:
+    # Migrate existing per-user indexes before an MCP client reads the shared index.
+    try:
+        from .resources import _global_db
+    except ImportError:  # Running as uvicorn main:app from the backend directory.
+        from resources import _global_db
+    initialized = _global_db(DATA_DIR)
+    initialized.close()
+
     database = DATA_DIR / "global-index.sqlite3"
     if not database.is_file():
         return None
