@@ -23,15 +23,23 @@ mcp = FastMCP(
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data/sessions"))
 
 
+def _owner_id() -> str:
+    """Fail closed: this MCP credential is scoped to one configured ORVYN account."""
+    owner = os.environ.get("ORVYN_MCP_OWNER_ID", "").strip()
+    if not owner:
+        raise RuntimeError(
+            "ORVYN_MCP_OWNER_ID is not configured; refusing to expose the shared index."
+        )
+    return owner
+
+
 def _read_connection() -> sqlite3.Connection | None:
-    # Migrate existing per-user indexes before an MCP client reads the shared index.
     try:
         from .resources import _global_db
-    except ImportError:  # Running as uvicorn main:app from the backend directory.
+    except ImportError:
         from resources import _global_db
     initialized = _global_db(DATA_DIR)
     initialized.close()
-
     database = DATA_DIR / "global-index.sqlite3"
     if not database.is_file():
         return None
@@ -41,36 +49,97 @@ def _read_connection() -> sqlite3.Connection | None:
     return connection
 
 
-@mcp.tool()
-def search_messages(
-    query: str,
+def _empty() -> dict[str, Any]:
+    return {"total": 0, "messages": []}
+
+
+def _message_dict(row: sqlite3.Row, compact: bool = False) -> dict[str, Any]:
+    item = dict(row)
+    item["ref"] = {
+        "resource_id": item.pop("resource_id"),
+        "message_id": item.pop("message_id"),
+    }
+    item.pop("owner_id", None)
+    if compact:
+        return {
+            "ref": item["ref"],
+            "date": item.get("date"),
+            "author": item.get("author"),
+            "author_id": item.get("author_id"),
+            "chat": item.get("chat"),
+            "text": item.get("text"),
+            "reply_to": item.get("reply_to"),
+        }
+    return item
+
+
+def _filters(
+    query: str = "",
     author: str = "",
     chat: str = "",
+    date_from: str = "",
+    date_to: str = "",
+    time_from: str = "",
+    time_to: str = "",
+) -> tuple[list[str], list[Any]]:
+    clauses = ["owner_id = ?"]
+    params: list[Any] = [_owner_id()]
+    if query.strip():
+        clauses.append("instr(lower(text), lower(?)) > 0")
+        params.append(query.strip())
+    if author.strip():
+        clauses.append("(author LIKE ? OR author_id = ?)")
+        params.extend([f"%{author.strip()}%", author.strip()])
+    if chat.strip():
+        clauses.append("chat LIKE ?")
+        params.append(f"%{chat.strip()}%")
+    if date_from.strip():
+        clauses.append("substr(date, 1, 10) >= ?")
+        params.append(date_from.strip()[:10])
+    if date_to.strip():
+        clauses.append("substr(date, 1, 10) <= ?")
+        params.append(date_to.strip()[:10])
+    if time_from.strip():
+        clauses.append("substr(date, 12, 5) >= ?")
+        params.append(time_from.strip()[:5])
+    if time_to.strip():
+        clauses.append("substr(date, 12, 5) <= ?")
+        params.append(time_to.strip()[:5])
+    if not query.strip() and not any(
+        value.strip() for value in (author, chat, date_from, date_to, time_from, time_to)
+    ):
+        raise ValueError(
+            "Pour une recherche sans mot-clé, indique au moins un auteur, un groupe ou une période."
+        )
+    return clauses, params
+
+
+@mcp.tool()
+def search_messages(
+    query: str = "",
+    author: str = "",
+    chat: str = "",
+    date_from: str = "",
+    date_to: str = "",
+    time_from: str = "",
+    time_to: str = "",
+    sort: str = "desc",
     limit: int = 20,
     offset: int = 0,
+    compact: bool = False,
 ) -> dict[str, Any]:
-    """Search the shared ORVYN index across every imported Telegram archive.
-
-    Returns matching messages with their archive and owner provenance.
-    This tool is read-only. Use a short distinctive phrase where possible.
-    """
-    query = query.strip()
-    if not query or len(query) > 200:
-        return {"error": "query must contain 1 to 200 characters", "messages": []}
-    limit = max(1, min(int(limit), 50))
+    """Search authorized Telegram archives. Supports author/chat/date/time filters, empty query with filters, pagination and compact output. Dates use YYYY-MM-DD; times use HH:MM."""
+    try:
+        clauses, params = _filters(query, author, chat, date_from, date_to, time_from, time_to)
+    except ValueError as exc:
+        return {"error": str(exc), **_empty()}
+    limit = max(1, min(int(limit), 100))
     offset = max(0, int(offset))
+    direction = "ASC" if sort.lower() in {"asc", "oldest", "chronological"} else "DESC"
     connection = _read_connection()
     if connection is None:
-        return {"scope": "shared_all_archives", "total": 0, "messages": []}
+        return {"scope": "authorized_archives", **_empty()}
     try:
-        clauses = ["instr(lower(text), lower(?)) > 0"]
-        params: list[Any] = [query]
-        if author.strip():
-            clauses.append("(author LIKE ? OR author_id = ?)")
-            params.extend([f"%{author.strip()}%", author.strip()])
-        if chat.strip():
-            clauses.append("chat LIKE ?")
-            params.append(f"%{chat.strip()}%")
         where = " AND ".join(clauses)
         total = connection.execute(
             "SELECT COUNT(*) FROM global_messages WHERE " + where, params
@@ -79,16 +148,18 @@ def search_messages(
             """SELECT owner_id, resource_id, message_id, author_id, author,
                       date, substr(text, 1, 4000) AS text, chat, reply_to
                FROM global_messages WHERE """ + where +
-            " ORDER BY date DESC LIMIT ? OFFSET ?",
+            f" ORDER BY date {direction}, id {direction} LIMIT ? OFFSET ?",
             [*params, limit, offset],
         ).fetchall()
         return {
-            "scope": "shared_all_archives",
+            "scope": "authorized_archives",
             "query": query,
             "total": total,
             "limit": limit,
             "offset": offset,
-            "messages": [dict(row) for row in rows],
+            "sort": direction.lower(),
+            "compact": compact,
+            "messages": [_message_dict(row, compact) for row in rows],
         }
     finally:
         connection.close()
@@ -96,21 +167,22 @@ def search_messages(
 
 @mcp.tool()
 def list_archives(limit: int = 100) -> dict[str, Any]:
-    """List archives available in the shared ORVYN index, with message counts."""
+    """List only archives belonging to the account authorized for this MCP connection."""
     limit = max(1, min(int(limit), 200))
     connection = _read_connection()
     if connection is None:
         return {"total": 0, "archives": []}
     try:
+        owner = _owner_id()
         total = connection.execute(
-            "SELECT COUNT(*) FROM global_resources WHERE status = 'ready'"
+            "SELECT COUNT(*) FROM global_resources WHERE status = 'ready' AND owner_id = ?",
+            (owner,),
         ).fetchone()[0]
         rows = connection.execute(
-            """SELECT owner_id, resource_id, filename, size_bytes, message_count,
-                      imported_at, status
-               FROM global_resources WHERE status = 'ready'
+            """SELECT resource_id, filename, size_bytes, message_count, imported_at, status
+               FROM global_resources WHERE status = 'ready' AND owner_id = ?
                ORDER BY imported_at DESC LIMIT ?""",
-            (limit,),
+            (owner, limit),
         ).fetchall()
         return {"total": total, "archives": [dict(row) for row in rows]}
     finally:
@@ -118,8 +190,8 @@ def list_archives(limit: int = 100) -> dict[str, Any]:
 
 
 @mcp.tool()
-def get_message(owner_id: str, resource_id: str, message_id: str) -> dict[str, Any]:
-    """Retrieve an exact Telegram message using its archive provenance identifiers."""
+def get_message(resource_id: str, message_id: str, compact: bool = False) -> dict[str, Any]:
+    """Retrieve one exact message from an archive accessible to this MCP connection."""
     connection = _read_connection()
     if connection is None:
         return {"found": False, "messages": []}
@@ -130,8 +202,115 @@ def get_message(owner_id: str, resource_id: str, message_id: str) -> dict[str, A
                FROM global_messages
                WHERE owner_id = ? AND resource_id = ? AND message_id = ?
                LIMIT 10""",
-            (owner_id, resource_id, message_id),
+            (_owner_id(), resource_id, message_id),
         ).fetchall()
-        return {"found": bool(rows), "messages": [dict(row) for row in rows]}
+        return {"found": bool(rows), "messages": [_message_dict(row, compact) for row in rows]}
+    finally:
+        connection.close()
+
+
+@mcp.tool()
+def get_context(
+    resource_id: str,
+    message_id: str,
+    before: int = 100,
+    after: int = 100,
+    compact: bool = False,
+) -> dict[str, Any]:
+    """Return chronological context around a reference message, up to 100 before and 100 after, from the same archive without gaps."""
+    before = max(0, min(int(before), 100))
+    after = max(0, min(int(after), 100))
+    connection = _read_connection()
+    if connection is None:
+        return {"found": False, **_empty()}
+    try:
+        owner = _owner_id()
+        anchor = connection.execute(
+            """SELECT id, date FROM global_messages
+               WHERE owner_id = ? AND resource_id = ? AND message_id = ?
+               ORDER BY id LIMIT 1""",
+            (owner, resource_id, message_id),
+        ).fetchone()
+        if not anchor:
+            return {"found": False, **_empty()}
+        rank = connection.execute(
+            """SELECT COUNT(*) FROM global_messages
+               WHERE owner_id = ? AND resource_id = ?
+                 AND (date < ? OR (date = ? AND id <= ?))""",
+            (owner, resource_id, anchor["date"], anchor["date"], anchor["id"]),
+        ).fetchone()[0]
+        total = connection.execute(
+            "SELECT COUNT(*) FROM global_messages WHERE owner_id = ? AND resource_id = ?",
+            (owner, resource_id),
+        ).fetchone()[0]
+        offset = max(0, rank - 1 - before)
+        start = max(0, rank - before)
+        wanted = min(total - offset, before + 1 + after)
+        rows = connection.execute(
+            """SELECT owner_id, resource_id, message_id, author_id, author,
+                      date, text, chat, reply_to
+               FROM global_messages WHERE owner_id = ? AND resource_id = ?
+               ORDER BY date ASC, id ASC LIMIT ? OFFSET ?""",
+            (owner, resource_id, wanted, offset),
+        ).fetchall()
+        messages = [_message_dict(row, compact) for row in rows]
+        return {
+            "found": True,
+            "anchor_message_id": message_id,
+            "before": min(before, rank - 1),
+            "after": min(after, total - rank),
+            "total_in_archive": total,
+            "messages": messages,
+        }
+    finally:
+        connection.close()
+
+
+@mcp.tool()
+def search_by_author(
+    author: str,
+    chat: str = "",
+    date_from: str = "",
+    date_to: str = "",
+    limit: int = 50,
+    offset: int = 0,
+    compact: bool = True,
+) -> dict[str, Any]:
+    """Find messages by display name or stable Telegram author_id."""
+    return search_messages(
+        query="", author=author, chat=chat, date_from=date_from, date_to=date_to,
+        limit=limit, offset=offset, sort="asc", compact=compact,
+    )
+
+
+@mcp.tool()
+def get_replies(
+    resource_id: str,
+    message_id: str,
+    limit: int = 100,
+    compact: bool = False,
+) -> dict[str, Any]:
+    """Find messages that directly reply to the specified message in the same archive."""
+    connection = _read_connection()
+    if connection is None:
+        return _empty()
+    try:
+        owner = _owner_id()
+        exists = connection.execute(
+            """SELECT 1 FROM global_messages
+               WHERE owner_id = ? AND resource_id = ? AND message_id = ? LIMIT 1""",
+            (owner, resource_id, message_id),
+        ).fetchone()
+        if not exists:
+            return {"found": False, **_empty()}
+        rows = connection.execute(
+            """SELECT owner_id, resource_id, message_id, author_id, author,
+                      date, text, chat, reply_to
+               FROM global_messages
+               WHERE owner_id = ? AND resource_id = ? AND reply_to = ?
+               ORDER BY date ASC, id ASC LIMIT ?""",
+            (owner, resource_id, message_id, max(1, min(int(limit), 200))),
+        ).fetchall()
+        return {"found": True, "total": len(rows), "messages": [_message_dict(row, compact) for row in rows]}
     finally:
         connection.close()
