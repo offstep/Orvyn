@@ -4,7 +4,7 @@ import { PageHeader } from '../shell/Shell';
 import { API_URL } from '../services/telegram-api';
 import { supabase } from '../lib/supabase';
 
-type Resource = { id: string; filename: string; size_bytes: number; message_count: number; imported_at: string; status: string };
+type Resource = { id: string; filename: string; size_bytes: number; message_count: number; imported_at: string; status: string; error?: string | null };
 type Message = { message_id: string | null; author_id: string | null; author: string | null; date: string | null; text: string; chat: string | null; reply_to: string | null };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -102,6 +102,17 @@ export function ResourcesPage() {
     } finally { setBusy(false); setUploadProgress(null); }
   };
 
+  const reindex = async (resource: Resource) => {
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      await request('/resources/' + resource.id + '/reindex', { method: 'POST' });
+      await refresh();
+      setSelected(resource.id);
+      setNotice('Nouvelle tentative d’indexation lancée.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Relance impossible.'); }
+    finally { setBusy(false); }
+  };
+
   const remove = async (resource: Resource) => {
     if (!window.confirm(`Supprimer « ${resource.filename} », son fichier original et tous ses messages indexés ?`)) return;
     setBusy(true); setError(null);
@@ -123,8 +134,9 @@ export function ResourcesPage() {
       {items.length === 0 ? <div className="resource-empty"><LuFileJson size={32}/><strong>Aucune ressource importée</strong><p>Ajoute un export Telegram JSON ou HTML. Taille maximale : 250 Mo.</p></div> :
         <div className="resource-list">{items.map((r) => <div className={`resource-row ${selected === r.id ? 'active' : ''}`} key={r.id}>
           <button className="resource-main" onClick={() => { setSelected(r.id); setMessages([]); setTotal(0); }}>
-            <span className="resource-file"><LuFileJson size={20}/></span><span className="resource-meta"><strong>{r.filename}</strong><small>{sizeLabel(r.size_bytes)} · {r.status === 'indexing' ? 'Indexation en cours…' : r.status === 'failed' ? 'Échec de l’indexation' : r.message_count.toLocaleString('fr-FR') + ' messages'} · {new Date(r.imported_at).toLocaleDateString('fr-FR')}</small></span>
+            <span className="resource-file"><LuFileJson size={20}/></span><span className="resource-meta"><strong>{r.filename}</strong><small>{sizeLabel(r.size_bytes)} · {r.status === 'indexing' ? 'Indexation en cours…' : r.status === 'failed' ? 'Échec de l’indexation' : r.message_count.toLocaleString('fr-FR') + ' messages'} · {new Date(r.imported_at).toLocaleDateString('fr-FR')}</small>{r.status === 'failed' && r.error && <small className="resource-error-detail">Détail : {r.error}</small>}</span>
           </button>
+          {r.status === 'failed' && <button className="icon-btn" onClick={() => reindex(r)} disabled={busy} aria-label="Relancer l’indexation" title="Relancer l’indexation"><LuRefreshCw size={17}/></button>}
           <button className="icon-btn resource-delete" onClick={() => remove(r)} aria-label="Supprimer la ressource"><LuTrash2 size={17}/></button>
         </div>)}</div>}
     </section>
