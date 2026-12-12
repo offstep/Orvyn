@@ -393,9 +393,9 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                     raise ValueError("Aucun message Telegram reconnu dans ce fichier. Vérifie qu’il s’agit d’un export HTML Telegram Desktop ou d’un export JSON.")
                 conn.execute("UPDATE resources SET message_count=?, status='ready', error=NULL WHERE id=?", (count, resource_id))
                 conn.commit()
-            _sync_global_resource(data_dir, user_id, resource_id)
             finally:
                 conn.close()
+            _sync_global_resource(data_dir, user_id, resource_id)
         except Exception as exc:
             logging.exception("Resource indexing failed: user=%s resource=%s filename=%s", user_id, resource_id, filename)
             conn = _db(data_dir, user_id)
