@@ -1353,3 +1353,11 @@ resources_source = p("src/pages/Resources.tsx")
 resources_target = p("dist/Resources.tsx")
 resources_target.parent.mkdir(parents=True, exist_ok=True)
 resources_target.write_text(resources_source.read_text())
+
+
+# Phase 19: restore Telegram ZIP archive imports alongside JSON and HTML.
+resources_path = p("src/pages/Resources.tsx")
+resources_text = resources_path.read_text()
+resources_text = resources_text.replace('accept=".json,.html,.htm,application/json,text/html"', 'accept=".zip,.json,.html,.htm,application/zip,application/json,text/html"')
+resources_text = resources_text.replace('Ajoute un export Telegram JSON ou HTML. Taille maximale : 250 Mo.', 'Ajoute un export Telegram ZIP, JSON ou HTML. Les ZIP sont ouverts puis leurs messages sont indexés.')
+resources_path.write_text(resources_text)
