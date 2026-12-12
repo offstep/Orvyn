@@ -5,6 +5,7 @@ import logging
 import html as html_lib
 import io
 import zipfile
+import tempfile
 from html.parser import HTMLParser
 import os
 import shutil
@@ -199,44 +200,62 @@ def _html_message_rows(path: Path, resource_id: str):
 
 
 def _zip_message_rows(path: Path, resource_id: str):
-    """Read a Telegram Desktop ZIP export without extracting files to disk."""
+    """Unpack only Telegram conversation files into a temporary workspace, then parse them."""
     with zipfile.ZipFile(path) as archive:
         entries = [item for item in archive.infolist() if not item.is_dir()]
         if len(entries) > 10000:
             raise ValueError("Archive ZIP trop complexe : limite de 10 000 fichiers.")
-        total_uncompressed = sum(item.file_size for item in entries)
-        if total_uncompressed > MAX_EXTRACTED_BYTES:
-            raise ValueError("Archive ZIP trop volumineuse après décompression (limite : 500 Mo).")
-        for item in entries:
-            name = item.filename.replace("\\", "/")
-            if name.startswith("/") or any(part == ".." for part in name.split("/")):
-                raise ValueError("Archive ZIP invalide : chemin de fichier interdit.")
 
+        # Prefer Telegram's canonical JSON export; otherwise process its HTML message pages.
         json_entries = [item for item in entries if Path(item.filename).name.lower() == "result.json"]
         if not json_entries:
             json_entries = [item for item in entries if item.filename.lower().endswith(".json")]
-        if json_entries:
-            chosen = json_entries[0]
-            with archive.open(chosen) as raw:
-                payload = json.load(io.TextIOWrapper(raw, encoding="utf-8-sig"))
-            yield from _message_rows(payload, resource_id)
-            return
+        selected = json_entries[:1]
+        if not selected:
+            html_entries = [item for item in entries if Path(item.filename).name.lower() == "messages.html"]
+            if not html_entries:
+                html_entries = [item for item in entries if item.filename.lower().endswith((".html", ".htm"))]
+            selected = html_entries
+        if not selected:
+            raise ValueError("Aucun result.json ni fichier HTML de conversation trouvé dans cette archive Telegram.")
 
-        html_entries = [item for item in entries if Path(item.filename).name.lower() == "messages.html"]
-        if not html_entries:
-            html_entries = [item for item in entries if item.filename.lower().endswith((".html", ".htm"))]
-        if not html_entries:
-            raise ValueError("Aucun result.json ni fichier messages.html trouvé dans cette archive Telegram.")
-        for item in html_entries:
-            raw = archive.read(item)
-            try:
-                source = raw.decode("utf-8-sig")
-            except UnicodeDecodeError:
-                source = raw.decode("cp1252")
-            parser = _TelegramHTMLParser(Path(item.filename).parent.name or path.stem)
-            parser.feed(source)
-            for message_id, author, date, text, chat in parser.rows:
-                yield (resource_id, message_id, None, author, date, text, chat, None)
+        declared_size = sum(item.file_size for item in selected)
+        if declared_size > MAX_EXTRACTED_BYTES:
+            raise ValueError("Fichiers à extraire trop volumineux (limite : 500 Mo).")
+
+        with tempfile.TemporaryDirectory(prefix="orvyn-unzip-") as temp_dir:
+            workspace = Path(temp_dir)
+            extracted = []
+            actual_total = 0
+            for item in selected:
+                # Reject absolute paths, traversal, symlinks and encrypted entries.
+                archive_name = item.filename.replace("\\\\", "/")
+                parts = Path(archive_name).parts
+                mode = (item.external_attr >> 16) & 0o170000
+                if archive_name.startswith("/") or ".." in parts or mode == 0o120000:
+                    raise ValueError("Archive ZIP invalide : chemin ou type de fichier interdit.")
+                if item.flag_bits & 0x1:
+                    raise ValueError("Archive ZIP chiffrée non prise en charge.")
+
+                target = workspace.joinpath(*parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(item, "r") as source, target.open("wb") as destination:
+                    while True:
+                        chunk = source.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        actual_total += len(chunk)
+                        if actual_total > MAX_EXTRACTED_BYTES:
+                            raise ValueError("Archive ZIP trop volumineuse après décompression (limite : 500 Mo).")
+                        destination.write(chunk)
+                extracted.append(target)
+
+            if json_entries:
+                payload = _load_json_file(extracted[0])
+                yield from _message_rows(payload, resource_id)
+            else:
+                for html_path in extracted:
+                    yield from _html_message_rows(html_path, resource_id)
 
 def build_router(current_user, data_dir: Path) -> APIRouter:
     def _index_resource(user_id: str, resource_id: str, filename: str, size: int, root: Path, original: Path, suffix: str):
