@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html
 import hmac
 import json
 import os
@@ -166,13 +167,13 @@ async def oauth_authorize(request: Request):
         raise HTTPException(400, "invalid_code_challenge")
     action = "/oauth/authorize"
     hidden = "".join(
-        f'<input type="hidden" name="{k}" value="{v}">'
+        f'<input type="hidden" name="{html.escape(k, quote=True)}" value="{html.escape(v, quote=True)}">'
         for k, v in (("client_id", client_id), ("redirect_uri", redirect_uri),
                      ("code_challenge", challenge), ("state", state))
     )
     return HTMLResponse(f"""<!doctype html><html lang="fr"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Autoriser ORVYN</title><body style="font:16px system-ui;max-width:440px;margin:12vh auto;padding:24px;background:#101318;color:#f5f5f5">
-<h1>Connexion à ORVYN</h1><p><b>{client['client_name']}</b> demande l'accès en lecture à vos archives Telegram indexées dans ORVYN.</p>
+<h1>Connexion à ORVYN</h1><p><b>{html.escape(client['client_name'])}</b> demande l'accès en lecture à vos archives Telegram indexées dans ORVYN.</p>
 <p>Pour confirmer que vous êtes propriétaire de cet espace, saisissez votre clé MCP ORVYN. Elle est vérifiée côté serveur et n'est jamais transmise à Gemini.</p>
 <form method="post" action="{action}">{hidden}
 <label>Clé d'autorisation<br><input name="approval_secret" type="password" required autocomplete="current-password" style="box-sizing:border-box;width:100%;padding:12px;margin:10px 0;background:#202630;color:white;border:1px solid #596273;border-radius:8px"></label>
@@ -190,6 +191,8 @@ async def oauth_authorize_submit(request: Request):
     state = form.get("state", "")
     supplied = form.get("approval_secret", "")
     expected = os.environ.get("ORVYN_MCP_TOKEN", "")
+    if not os.environ.get("ORVYN_MCP_OWNER_ID", "").strip():
+        raise HTTPException(503, "ORVYN_MCP_OWNER_ID is not configured.")
     if not expected or not hmac.compare_digest(supplied, expected):
         raise HTTPException(401, "Clé d'autorisation incorrecte.")
     db = _db()
