@@ -123,7 +123,7 @@ class UploadInit(BaseModel):
 
 
 class _TelegramHTMLParser(HTMLParser):
-    """Extract Telegram Desktop HTML messages without depending on BeautifulSoup."""
+    """Extract Telegram Desktop HTML messages without external parser dependencies."""
     def __init__(self, chat_name: str):
         super().__init__(convert_charrefs=True)
         self.chat_name = chat_name
@@ -139,35 +139,34 @@ class _TelegramHTMLParser(HTMLParser):
         classes = set((attrs.get("class") or "").split())
         if tag == "div" and self.message is None and "message" in classes and ({"default", "joined"} & classes):
             self.depth = 1
-            self.message_depth = self.depth
+            self.message_depth = 1
             raw_id = attrs.get("id") or ""
             self.message = {"id": raw_id.replace("message", "", 1) if raw_id.startswith("message") else raw_id,
-                            "author": None, "date": None, "text": ""}
+                            "author": "", "date": None, "text": ""}
             return
         if self.message is None:
             return
-        self.depth += 1
+        if tag == "br" and self.capture and self.capture[0] == "text":
+            self.message["text"] += "\n"
         if tag == "div":
+            self.depth += 1
             if "from_name" in classes:
                 self.capture = ("author", self.depth)
             elif "date" in classes and "details" in classes:
                 self.message["date"] = attrs.get("title") or self.message["date"]
             elif "text" in classes:
                 self.capture = ("text", self.depth)
-        if tag == "br" and self.capture and self.capture[0] == "text":
-            self.message["text"] += "\n"
 
     def handle_endtag(self, tag):
-        if self.message is None:
+        if self.message is None or tag != "div":
             return
-        if self.capture and self.depth == self.capture[1] and tag == "div":
+        if self.capture and self.depth == self.capture[1]:
             self.capture = None
-        if tag == "div" and self.depth == self.message_depth:
+        if self.depth == self.message_depth:
             author = (self.message["author"] or self.last_author or "").strip()
             if author:
                 self.last_author = author
             text = html_lib.unescape(self.message["text"]).strip()
-            # Ignore Telegram service notifications and empty layout entries.
             if text or author:
                 self.rows.append((self.message["id"] or None, author or None,
                                   self.message["date"], text, self.chat_name))
@@ -181,14 +180,7 @@ class _TelegramHTMLParser(HTMLParser):
     def handle_data(self, data):
         if self.message is None or not self.capture:
             return
-        key, _ = self.capture
-        self.message[key] += data
-
-    def handle_entityref(self, name):
-        self.handle_data(html_lib.unescape("&" + name + ";"))
-
-    def handle_charref(self, name):
-        self.handle_data(html_lib.unescape("&#" + name + ";"))
+        self.message[self.capture[0]] += data
 
 
 def _html_message_rows(path: Path, resource_id: str):
