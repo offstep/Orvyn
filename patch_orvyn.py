@@ -68,10 +68,9 @@ p("src/shell/routes.ts").write_text(routes)
 replace("src/App.tsx",
         "import { JournalScreen } from './screens/Journal';",
         "import { JournalScreen } from './screens/Journal';\nimport { MessagesScreen } from './screens/Messages';\nimport { UsageScreen } from './screens/Usage';")
-replace("src/App.tsx", "import { UsageScreen } from './screens/Usage';", "import { UsageScreen } from './screens/Usage';\nimport { GroupsPage } from './pages/Groups';")
 replace("src/App.tsx",
         "{route === 'dossiers' && <AccountsScreen onAdd={() => setAdding(true)} onOpen={open} onDelete={setDeleting} />}",
-        "{route === 'dossiers' && <AccountsScreen onAdd={() => setAdding(true)} onOpen={open} onDelete={setDeleting} />}\n          {route === 'messages' && <MessagesScreen />}\n          {route === 'groups' && <GroupsPage />}\n          {route === 'usage' && <UsageScreen />}")
+        "{route === 'dossiers' && <AccountsScreen onAdd={() => setAdding(true)} onOpen={open} onDelete={setDeleting} />}\n          {route === 'messages' && <MessagesScreen />}\n          {route === 'usage' && <UsageScreen />}")
 replace("src/App.tsx",
         "{route === 'overview' && <Overview go={go} openDossier={open} onConnect={connect} openGroup={setGroup} />}",
         "{route === 'overview' && <Overview go={go} openDossier={open} onConnect={connect} />}")
@@ -105,7 +104,16 @@ import { api } from '../services/telegram-api';
 type TelegramGroup = { id: string; title: string; username: string | null; kind: 'group'; participants_count: number | null; unread_count: number };
 type GroupMessage = { id: string; date: string | null; text: string; sender_id: string | null; sender: string | null };
 
-export function GroupsPage() {
+export function GroupCard({ group, onClick, ...props }: { group: any; onClick?: () => void; [key: string]: any }) {
+  const action = onClick || props.onOpen || props.onSelect;
+  return <button className="group-card" onClick={action}>
+    <span className="group-card-icon"><LuUsers size={20}/></span>
+    <span className="group-card-copy"><strong>{group.title || group.name || 'Groupe Telegram'}</strong><small>{group.username ? '@' + group.username : 'Groupe privé'}</small><span className="group-kind">Groupe</span></span>
+    <LuRadioTower size={16}/>
+  </button>;
+}
+
+export function GroupsPage(_props: { onConnect?: () => void; onOpenDossier?: (id: string) => void } = {}) {
   const [groups, setGroups] = useState<TelegramGroup[]>([]);
   const [selected, setSelected] = useState<TelegramGroup | null>(null);
   const [messages, setMessages] = useState<GroupMessage[]>([]);
