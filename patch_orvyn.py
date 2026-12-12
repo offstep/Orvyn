@@ -68,7 +68,7 @@ p("src/shell/routes.ts").write_text(routes)
 replace("src/App.tsx",
         "import { JournalScreen } from './screens/Journal';",
         "import { JournalScreen } from './screens/Journal';\nimport { MessagesScreen } from './screens/Messages';\nimport { UsageScreen } from './screens/Usage';")
-replace("src/App.tsx", "import { UsageScreen } from './screens/Usage';", "import { UsageScreen } from './screens/Usage';\\nimport { GroupsPage } from './pages/Groups';")
+replace("src/App.tsx", "import { UsageScreen } from './screens/Usage';", "import { UsageScreen } from './screens/Usage';\nimport { GroupsPage } from './pages/Groups';")
 replace("src/App.tsx",
         "{route === 'dossiers' && <AccountsScreen onAdd={() => setAdding(true)} onOpen={open} onDelete={setDeleting} />}",
         "{route === 'dossiers' && <AccountsScreen onAdd={() => setAdding(true)} onOpen={open} onDelete={setDeleting} />}\n          {route === 'messages' && <MessagesScreen />}\n          {route === 'groups' && <GroupsPage />}\n          {route === 'usage' && <UsageScreen />}")
