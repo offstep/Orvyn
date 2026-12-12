@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import json
+import html as html_lib
+from html.parser import HTMLParser
 import os
 import shutil
 import sqlite3
 import uuid
-import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -120,30 +121,102 @@ class UploadInit(BaseModel):
     last_modified: int = Field(ge=0, default=0)
 
 
+
+class _TelegramHTMLParser(HTMLParser):
+    """Extract Telegram Desktop HTML messages without depending on BeautifulSoup."""
+    def __init__(self, chat_name: str):
+        super().__init__(convert_charrefs=True)
+        self.chat_name = chat_name
+        self.depth = 0
+        self.message_depth = None
+        self.message = None
+        self.capture = None
+        self.rows = []
+        self.last_author = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        classes = set((attrs.get("class") or "").split())
+        if tag == "div" and self.message is None and "message" in classes and ({"default", "joined"} & classes):
+            self.depth = 1
+            self.message_depth = self.depth
+            raw_id = attrs.get("id") or ""
+            self.message = {"id": raw_id.replace("message", "", 1) if raw_id.startswith("message") else raw_id,
+                            "author": None, "date": None, "text": ""}
+            return
+        if self.message is None:
+            return
+        self.depth += 1
+        if tag == "div":
+            if "from_name" in classes:
+                self.capture = ("author", self.depth)
+            elif "date" in classes and "details" in classes:
+                self.message["date"] = attrs.get("title") or self.message["date"]
+            elif "text" in classes:
+                self.capture = ("text", self.depth)
+        if tag == "br" and self.capture and self.capture[0] == "text":
+            self.message["text"] += "\n"
+
+    def handle_endtag(self, tag):
+        if self.message is None:
+            return
+        if self.capture and self.depth == self.capture[1] and tag == "div":
+            self.capture = None
+        if tag == "div" and self.depth == self.message_depth:
+            author = (self.message["author"] or self.last_author or "").strip()
+            if author:
+                self.last_author = author
+            text = html_lib.unescape(self.message["text"]).strip()
+            # Ignore Telegram service notifications and empty layout entries.
+            if text or author:
+                self.rows.append((self.message["id"] or None, author or None,
+                                  self.message["date"], text, self.chat_name))
+            self.message = None
+            self.message_depth = None
+            self.capture = None
+            self.depth = 0
+            return
+        self.depth = max(0, self.depth - 1)
+
+    def handle_data(self, data):
+        if self.message is None or not self.capture:
+            return
+        key, _ = self.capture
+        self.message[key] += data
+
+    def handle_entityref(self, name):
+        self.handle_data(html_lib.unescape("&" + name + ";"))
+
+    def handle_charref(self, name):
+        self.handle_data(html_lib.unescape("&#" + name + ";"))
+
+
+def _html_message_rows(path: Path, resource_id: str):
+    try:
+        source = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        source = path.read_text(encoding="cp1252")
+    parser = _TelegramHTMLParser(path.stem)
+    parser.feed(source)
+    for message_id, author, date, text, chat in parser.rows:
+        yield (resource_id, message_id, None, author, date, text, chat, None)
+
+
 def build_router(current_user, data_dir: Path) -> APIRouter:
     def _index_resource(user_id: str, resource_id: str, filename: str, size: int, root: Path, original: Path, suffix: str):
-        json_path = original
         try:
-            if suffix == ".zip":
-                try:
-                    with zipfile.ZipFile(original) as archive:
-                        candidates = [i for i in archive.infolist() if not i.is_dir() and Path(i.filename).name.lower() == "result.json"]
-                        if not candidates:
-                            raise ValueError("Aucun result.json trouvé dans cette archive ZIP.")
-                        selected = candidates[0]
-                        if selected.file_size > MAX_EXTRACTED_BYTES:
-                            raise ValueError("Le result.json extrait dépasse 500 Mo.")
-                        json_path = root / "result.json"
-                        with archive.open(selected) as src, json_path.open("wb") as dst:
-                            shutil.copyfileobj(src, dst, CHUNK_SIZE)
-                except zipfile.BadZipFile:
-                    raise ValueError("Archive ZIP invalide.") from None
-            payload = _load_json_file(json_path)
+            if suffix == ".json":
+                payload = _load_json_file(original)
+                rows = _message_rows(payload, resource_id)
+            elif suffix in {".html", ".htm"}:
+                rows = _html_message_rows(original, resource_id)
+            else:
+                raise ValueError("Format non pris en charge. Importe un fichier JSON ou HTML Telegram.")
             conn = _db(data_dir, user_id)
             try:
                 count = 0
                 batch = []
-                for row in _message_rows(payload, resource_id):
+                for row in rows:
                     batch.append(row)
                     if len(batch) >= 1000:
                         conn.executemany("INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)", batch)
@@ -152,12 +225,12 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                 if batch:
                     conn.executemany("INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)", batch)
                     count += len(batch)
+                if count == 0:
+                    raise ValueError("Aucun message Telegram reconnu dans ce fichier. Vérifie qu’il s’agit d’un export HTML Telegram Desktop ou d’un export JSON.")
                 conn.execute("UPDATE resources SET message_count=?, status='ready', error=NULL WHERE id=?", (count, resource_id))
                 conn.commit()
             finally:
                 conn.close()
-            if json_path != original:
-                json_path.unlink(missing_ok=True)
         except Exception as exc:
             conn = _db(data_dir, user_id)
             try:
@@ -173,8 +246,8 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
     ):
         filename = Path(file.filename or "export.json").name[:180]
         suffix = Path(filename).suffix.lower()
-        if suffix not in {".json", ".zip"}:
-            raise HTTPException(status_code=415, detail="Pour le moment, importe un export JSON ou un ZIP contenant result.json.")
+        if suffix not in {".json", ".html", ".htm"}:
+            raise HTTPException(status_code=415, detail="Importe uniquement un export Telegram JSON ou HTML (.json, .html, .htm).")
         resource_id = str(uuid.uuid4())
         root, original = _paths(data_dir, user_id, resource_id)
         root.mkdir(parents=True, exist_ok=True)
@@ -213,8 +286,8 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
     async def init_upload(body: UploadInit, user_id: str = Depends(current_user)):
         filename = Path(body.filename).name[:180]
         suffix = Path(filename).suffix.lower()
-        if suffix not in {".json", ".zip"}:
-            raise HTTPException(status_code=415, detail="Importe un export JSON ou un ZIP contenant result.json.")
+        if suffix not in {".json", ".html", ".htm"}:
+            raise HTTPException(status_code=415, detail="Importe uniquement un export Telegram JSON ou HTML (.json, .html, .htm).")
         user_root = data_dir / "resource_uploads" / str(uuid.UUID(user_id))
         user_root.mkdir(parents=True, exist_ok=True)
         # Reuse a still-valid upload for the same exact file, enabling resume after reload.
