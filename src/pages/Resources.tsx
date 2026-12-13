@@ -10,9 +10,26 @@ type Message = { message_id: string | null; author_id: string | null; author: st
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session?.access_token) throw new Error('Session ORVYN expirée. Reconnecte-toi.');
-  const response = await fetch(API_URL + path, { ...init, headers: { Authorization: 'Bearer ' + data.session.access_token, ...(init?.headers || {}) } });
+  const method = (init?.method || 'GET').toUpperCase();
+  const retryable = method === 'GET';
+  let response: Response | null = null;
+  for (let attempt = 0; attempt < (retryable ? 3 : 1); attempt++) {
+    try {
+      response = await fetch(API_URL + path, { ...init, headers: { Authorization: 'Bearer ' + data.session.access_token, ...(init?.headers || {}) } });
+    } catch {
+      if (!retryable || attempt === 2) throw new Error('Le serveur ORVYN est momentanément injoignable. La page va réessayer ; vérifie ta connexion si le problème persiste.');
+      await new Promise(resolve => window.setTimeout(resolve, 700 * (attempt + 1)));
+      continue;
+    }
+    if (retryable && [502, 503, 504].includes(response.status) && attempt < 2) {
+      await new Promise(resolve => window.setTimeout(resolve, 700 * (attempt + 1)));
+      continue;
+    }
+    break;
+  }
+  if (!response) throw new Error('Impossible de joindre le serveur ORVYN.');
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.detail || 'Une erreur est survenue.');
+  if (!response.ok) throw new Error(payload.detail || (response.status >= 500 ? 'Le serveur ORVYN rencontre une difficulté. Réessaie dans un instant.' : 'Une erreur est survenue.'));
   return payload as T;
 }
 const sizeLabel = (n: number) => n < 1024 * 1024 ? (n / 1024).toFixed(0) + ' Ko' : (n / 1024 / 1024).toFixed(1) + ' Mo';
