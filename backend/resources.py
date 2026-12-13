@@ -416,7 +416,10 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
     def _index_resource(user_id: str, resource_id: str, filename: str, size: int, root: Path, original: Path, suffix: str):
         conn = _db(data_dir, user_id)
         try:
-            conn.execute("UPDATE resources SET status='indexing', processed_count=0, progress_phase=? WHERE id=?",
+            # Rebuild from the original file on every attempt. This makes recovery
+            # after a process restart safe and prevents duplicate message rows.
+            conn.execute("DELETE FROM messages WHERE resource_id=?", (resource_id,))
+            conn.execute("UPDATE resources SET status='indexing', message_count=0, processed_count=0, progress_phase=? WHERE id=?",
                          ("Préparation de l’archive" if suffix == ".zip" else "Lecture du fichier", resource_id))
             conn.commit()
             if suffix == ".json":
