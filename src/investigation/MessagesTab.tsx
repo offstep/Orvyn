@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { LuSearch, LuExternalLink, LuMessageSquareText, LuCalendarDays, LuPenLine, LuAtSign, LuArrowDownWideNarrow, LuFilter, LuRotateCcw } from 'react-icons/lu';
+import { LuSearch, LuExternalLink, LuMessageSquareText, LuCalendarDays, LuPenLine, LuAtSign, LuArrowDownWideNarrow, LuFilter, LuRotateCcw, LuChevronDown, LuUsers } from 'react-icons/lu';
 import { Section } from './shared';
 import { formatDate } from '../lib';
 import { api } from '../services/telegram-api';
@@ -93,6 +93,23 @@ export function MessagesTab({ account }: { account: TgAccount }) {
         : new Date(a.at).getTime() - new Date(b.at).getTime());
   }, [activePosts, query, mode, authorFilter, fromDate, toDate, sortOrder]);
 
+  const groupedMessages = useMemo(() => {
+    const groups = new Map<string, { key: string; label: string; username: string | null; kind: 'target' | 'other' | 'unknown'; posts: Post[] }>();
+    for (const post of messages) {
+      const isTarget = mode === 'authored' || post.authorAttribution === 'target';
+      const isUnknown = mode === 'mentions' && (!post.authorAttribution || post.authorAttribution === 'unknown');
+      const username = isTarget ? account.username : (post.authorUsername || null);
+      const kind = isUnknown ? 'unknown' : isTarget ? 'target' : 'other';
+      const key = isUnknown ? '__unknown__' : username ? username.toLocaleLowerCase() : '__other__';
+      const label = isUnknown ? 'Auteur non identifié' : username ? '@' + username : 'Autre auteur';
+      const group = groups.get(key) ?? { key, label, username, kind, posts: [] };
+      group.posts.push(post);
+      groups.set(key, group);
+    }
+    return [...groups.values()];
+  }, [messages, mode, account.username]);
+  const [collapsedUsers, setCollapsedUsers] = useState<string[]>([]);
+  const toggleUser = (key: string) => setCollapsedUsers((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key]);
   const resetFilters = () => { setQuery(''); setAuthorFilter('all'); setFromDate(''); setToDate(''); setSortOrder('newest'); };
   const hasFilters = !!query || authorFilter !== 'all' || !!fromDate || !!toDate || sortOrder !== 'newest';
 
@@ -136,11 +153,22 @@ export function MessagesTab({ account }: { account: TgAccount }) {
     </div>
 
     {messages.length===0 ? <div className="messages-empty"><span><LuMessageSquareText size={24}/></span><strong>{activePosts.length===0?'Aucune publication enregistrée':'Aucun résultat'}</strong><p>{activePosts.length===0?(mode==='authored'?'Lance une recherche pour trouver les messages publics attribués à ce compte.':'Lance une recherche pour trouver les publications publiques qui mentionnent ce compte.'):'Modifie les filtres ou élargis la période.'}</p></div> :
-      <div className="messages-feed">{messages.map(post=><article className="public-message" key={post.id}>
-        <div className="public-message-head"><span className="messages-avatar small">{(post.sourceTitle||post.sourceUsername||account.username).slice(0,1).toUpperCase()}</span><div><strong>{post.sourceTitle||(post.sourceUsername?`@${post.sourceUsername}`:'Espace public')}</strong><small>{post.sourceUsername?`@${post.sourceUsername} · `:''}<LuCalendarDays size={12}/>{formatDate(post.at,true)}</small></div><span className="public-tag">{mode==='authored'?'AUTEUR ATTRIBUÉ':post.authorAttribution==='target'?'ÉCRIT PAR LA CIBLE':post.authorAttribution==='other'?'AUTRE AUTEUR':'AUTEUR INCONNU'}</span></div>
-        <p className="public-message-text">{post.excerpt}</p>
-        <div className="public-message-foot"><span>{mode==='authored'?'Publication attribuée au compte cible':post.authorAttribution==='target'?'Auteur : compte cible':post.authorAttribution==='other'?(post.authorUsername?'Auteur public : @'+post.authorUsername:'Auteur distinct de la cible'):'Auteur non identifié'}</span>{post.url&&<a href={post.url} target="_blank" rel="noreferrer">Ouvrir le message original <LuExternalLink size={13}/></a>}</div>
-      </article>)}</div>}
+      <div className="messages-user-grid">{groupedMessages.map((group) => {
+        const collapsed = collapsedUsers.includes(group.key);
+        return <section className={`messages-user-card kind-${group.kind} ${collapsed ? 'is-collapsed' : ''}`} key={group.key}>
+          <button className="messages-user-card-head" onClick={() => toggleUser(group.key)} aria-expanded={!collapsed}>
+            <span className="messages-user-avatar">{group.username ? group.username.slice(0, 1).toUpperCase() : <LuUsers size={18}/>}</span>
+            <span className="messages-user-meta"><strong>{group.label}</strong><small>{group.kind === 'target' ? 'Compte cible' : group.kind === 'other' ? 'Autre utilisateur public' : 'Identité non établie'}</small></span>
+            <span className="messages-user-count">{group.posts.length} message{group.posts.length > 1 ? 's' : ''}</span>
+            <LuChevronDown className="messages-user-chevron" size={18}/>
+          </button>
+          {!collapsed && <div className="messages-user-posts">{group.posts.map(post=><article className="public-message" key={post.id}>
+            <div className="public-message-head"><span className="messages-avatar small">{(post.sourceTitle||post.sourceUsername||account.username).slice(0,1).toUpperCase()}</span><div><strong>{post.sourceTitle||(post.sourceUsername?`@${post.sourceUsername}`:'Espace public')}</strong><small>{post.sourceUsername?`@${post.sourceUsername} · `:''}<LuCalendarDays size={12}/>{formatDate(post.at,true)}</small></div><span className="public-tag">{mode==='authored'?'AUTEUR ATTRIBUÉ':post.authorAttribution==='target'?'ÉCRIT PAR LA CIBLE':post.authorAttribution==='other'?'AUTRE AUTEUR':'AUTEUR INCONNU'}</span></div>
+            <p className="public-message-text">{post.excerpt}</p>
+            <div className="public-message-foot"><span>{mode==='authored'?'Publication attribuée au compte cible':post.authorAttribution==='target'?'Auteur : compte cible':post.authorAttribution==='other'?(post.authorUsername?'Auteur public : @'+post.authorUsername:'Auteur distinct de la cible'):'Auteur non identifié'}</span>{post.url&&<a href={post.url} target="_blank" rel="noreferrer">Ouvrir le message original <LuExternalLink size={13}/></a>}</div>
+          </article>)}</div>}
+        </section>;
+      })}</div>}
     {mode==='mentions' && <p className="messages-disclaimer">Les résultats mentionnent le username cible. ORVYN distingue les publications attribuées à la cible, à un autre auteur et celles dont l’auteur ne peut pas être vérifié.</p>}
   </Section>;
 }
