@@ -62,9 +62,17 @@ mcp_http_app = orvyn_mcp.streamable_http_app()
 @contextlib.asynccontextmanager
 async def app_lifespan(_app):
     async with orvyn_mcp.session_manager.run():
-        # Keep startup lightweight: large archive indexing must not block or
-        # exhaust the API process during a Railway restart.
-        yield
+        # Resume imports interrupted by a Railway restart. Recovery only queues
+        # work in background threads; the API remains available while they run.
+        try:
+            from .resources import recover_pending_resources
+        except ImportError:
+            from resources import recover_pending_resources
+        recovery = asyncio.create_task(recover_pending_resources())
+        try:
+            yield
+        finally:
+            recovery.cancel()
 
 
 app = FastAPI(title="ORVYN Telegram API", version="0.1.0", lifespan=app_lifespan)
