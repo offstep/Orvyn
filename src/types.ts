@@ -63,6 +63,17 @@ export interface Evidence {
   note: string | null;
 }
 
+export interface HistoryPage {
+  id: string;
+  title: string;
+  createdAt: string;
+  dateLabel: string;
+  summary: string;
+  sections: Array<{ heading: string; body: string }>;
+  source: { archive: string; conversation: string; resourceId: string; messageRange: string; date: string };
+  note: string;
+}
+
 export interface Analysis {
   summary: string;
   trends: string[];
@@ -96,6 +107,7 @@ export interface TgAccount {
   timeline: TimelineEvent[];
   evidence: Evidence[];
   analysis: Analysis | null;
+  historyPages?: HistoryPage[];
 }
 
 export interface LogEntry {
