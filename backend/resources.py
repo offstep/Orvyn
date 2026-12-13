@@ -432,7 +432,7 @@ def _zip_message_rows(path: Path, resource_id: str):
                     for message in ijson.items(source, prefix):
                         if isinstance(message, dict):
                             yield from _message_rows({"name": title, "messages": [message]}, resource_id)
-            return
+        else:
             for item in selected:
                 with archive.open(item, "r") as raw:
                     stream = io.TextIOWrapper(raw, encoding="utf-8-sig", errors="replace")
