@@ -55,9 +55,12 @@ jobs:
           python3 "$RUNNER_TEMP/orvyn-beige/patch_orvyn.py"
           # Replace the generated resource page with the maintained source version.
           cp src/pages/Resources.tsx "$RUNNER_TEMP/orvyn-beige/src/pages/Resources.tsx"
-          # Keep the maintained dossier model and History section in the deployed beige frontend.
+          # Keep the maintained application model, navigation and dossier tabs in sync.
+          cp src/App.tsx "$RUNNER_TEMP/orvyn-beige/src/App.tsx"
+          cp src/store/store.tsx "$RUNNER_TEMP/orvyn-beige/src/store/store.tsx"
           cp src/types.ts "$RUNNER_TEMP/orvyn-beige/src/types.ts"
           cp src/investigation/Dossier.tsx "$RUNNER_TEMP/orvyn-beige/src/investigation/Dossier.tsx"
+          cp src/investigation/MessagesTab.tsx "$RUNNER_TEMP/orvyn-beige/src/investigation/MessagesTab.tsx"
           cp src/investigation/HistoryTab.tsx "$RUNNER_TEMP/orvyn-beige/src/investigation/HistoryTab.tsx"
           python3 -m py_compile "$RUNNER_TEMP/orvyn-beige/backend/main.py"
 
