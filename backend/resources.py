@@ -651,7 +651,15 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             shutil.rmtree(resource_root, ignore_errors=True)
             raise
 
+    recovery_checked = False
+
     async def list_resources(user_id: str = Depends(current_user)):
+        nonlocal recovery_checked
+        if not recovery_checked:
+            # Wait until the API is serving requests before resuming interrupted
+            # imports; never make a large archive part of the health-check startup.
+            recovery_checked = True
+            await recover_interrupted_indexing()
         conn = _db(data_dir, user_id)
         try:
             rows = conn.execute("SELECT * FROM resources ORDER BY imported_at DESC").fetchall()
