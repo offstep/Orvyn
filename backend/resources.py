@@ -686,50 +686,48 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         return data_dir / "resource_uploads" / uid / upid
 
     def _cleanup_upload_sessions(user_root: Path, max_age_seconds: int = 7 * 24 * 60 * 60) -> None:
-    """Bound abandoned multipart storage without touching recent uploads."""
-    import time as _time
-    cutoff = _time.time() - max_age_seconds
-    try:
-        folders = list(user_root.iterdir())
-    except OSError:
-        return
-    for folder in folders:
-        if folder.is_dir():
-            try:
-                if folder.stat().st_mtime < cutoff:
-                    shutil.rmtree(folder, ignore_errors=True)
-            except OSError:
-                continue
+        """Bound abandoned multipart storage without touching recent uploads."""
+        import time as _time
+        cutoff = _time.time() - max_age_seconds
+        try:
+            folders = list(user_root.iterdir())
+        except OSError:
+            return
+        for folder in folders:
+            if folder.is_dir():
+                try:
+                    if folder.stat().st_mtime < cutoff:
+                        shutil.rmtree(folder, ignore_errors=True)
+                except OSError:
+                    continue
 
+    def _assemble_upload(parts: Path, destination: Path, size: int, count: int) -> None:
+        """Assemble chunks off the event loop and atomically publish the final file."""
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_name(destination.name + ".assembling-" + uuid.uuid4().hex)
+        written = 0
+        try:
+            with temporary.open("xb") as target:
+                for index in range(count):
+                    with (parts / (str(index) + ".part")).open("rb") as source:
+                        while True:
+                            chunk = source.read(CHUNK_SIZE)
+                            if not chunk:
+                                break
+                            target.write(chunk)
+                            written += len(chunk)
+                            if written > size:
+                                raise ValueError("La taille reconstituée dépasse la taille annoncée.")
+                target.flush()
+                os.fsync(target.fileno())
+            if written != size:
+                raise ValueError("La taille reçue ne correspond pas au fichier envoyé.")
+            os.replace(temporary, destination)
+        except Exception:
+            temporary.unlink(missing_ok=True)
+            raise
 
-def _assemble_upload(parts: Path, destination: Path, size: int, count: int) -> None:
-    """Assemble chunks off the event loop and atomically publish the final file."""
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_name(destination.name + ".assembling-" + uuid.uuid4().hex)
-    written = 0
-    try:
-        with temporary.open("xb") as target:
-            for index in range(count):
-                with (parts / (str(index) + ".part")).open("rb") as source:
-                    while True:
-                        chunk = source.read(CHUNK_SIZE)
-                        if not chunk:
-                            break
-                        target.write(chunk)
-                        written += len(chunk)
-                        if written > size:
-                            raise ValueError("La taille reconstituée dépasse la taille annoncée.")
-            target.flush()
-            os.fsync(target.fileno())
-        if written != size:
-            raise ValueError("La taille reçue ne correspond pas au fichier envoyé.")
-        os.replace(temporary, destination)
-    except Exception:
-        temporary.unlink(missing_ok=True)
-        raise
-
-
-def _read_upload_meta(root: Path) -> dict[str, Any]:
+    def _read_upload_meta(root: Path) -> dict[str, Any]:
         try:
             return json.loads((root / "upload.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
