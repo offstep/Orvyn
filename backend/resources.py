@@ -20,6 +20,13 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, HTTPExcepti
 from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/resources", tags=["resources"])
+_RECOVERY_CALLBACK = None
+_RECOVERY_TASKS: set[asyncio.Task] = set()
+
+
+async def recover_pending_resources() -> None:
+    if _RECOVERY_CALLBACK is not None:
+        await _RECOVERY_CALLBACK()
 MAX_UPLOAD_BYTES = 250 * 1024 * 1024
 MAX_EXTRACTED_BYTES = 500 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
@@ -406,7 +413,6 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             finally:
                 conn.close()
 
-    @router.on_event("startup")
     async def recover_interrupted_indexing():
         """Resume durable imports left in 'indexing' when a Railway process restarted."""
         resources_root = data_dir / "resources"
@@ -447,16 +453,21 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                     suffix = Path(row["filename"]).suffix.lower()
                     if suffix not in {".zip", ".json", ".html", ".htm"}:
                         continue
-                    asyncio.create_task(asyncio.to_thread(
+                    task = asyncio.create_task(asyncio.to_thread(
                         _index_resource, user_root.name, resource_id, row["filename"],
                         row["size_bytes"], root, original, suffix
                     ))
+                    _RECOVERY_TASKS.add(task)
+                    task.add_done_callback(_RECOVERY_TASKS.discard)
                     resumed += 1
                     logging.info("Resumed interrupted ORVYN indexing: resource=%s filename=%s", resource_id, row["filename"])
                 except Exception:
                     logging.exception("Could not resume ORVYN resource: %s", resource_id)
         if resumed:
             logging.info("ORVYN startup recovery queued %s interrupted resource(s)", resumed)
+
+    global _RECOVERY_CALLBACK
+    _RECOVERY_CALLBACK = recover_interrupted_indexing
 
     async def upload(
         background_tasks: BackgroundTasks,
