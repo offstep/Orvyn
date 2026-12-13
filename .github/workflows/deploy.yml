@@ -56,6 +56,7 @@ jobs:
           # Replace the generated resource page with the maintained source version.
           cp src/pages/Resources.tsx "$RUNNER_TEMP/orvyn-beige/src/pages/Resources.tsx"
           # Keep the maintained application model, navigation and dossier tabs in sync.
+          cp src/store/store.tsx "$RUNNER_TEMP/orvyn-beige/src/store/store.tsx"
           cp src/types.ts "$RUNNER_TEMP/orvyn-beige/src/types.ts"
           cp src/investigation/Dossier.tsx "$RUNNER_TEMP/orvyn-beige/src/investigation/Dossier.tsx"
           cp src/investigation/MessagesTab.tsx "$RUNNER_TEMP/orvyn-beige/src/investigation/MessagesTab.tsx"
