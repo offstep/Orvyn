@@ -55,7 +55,8 @@ def _db(data_dir: Path, user_id: str) -> sqlite3.Connection:
     conn.execute("""CREATE TABLE IF NOT EXISTS resources (
         id TEXT PRIMARY KEY, filename TEXT NOT NULL, size_bytes INTEGER NOT NULL,
         message_count INTEGER NOT NULL DEFAULT 0, imported_at TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'ready', error TEXT
+        status TEXT NOT NULL DEFAULT 'ready', error TEXT,
+        processed_count INTEGER NOT NULL DEFAULT 0, progress_phase TEXT
     )""")
     conn.execute("""CREATE TABLE IF NOT EXISTS messages (
         resource_id TEXT NOT NULL, message_id TEXT, author_id TEXT, author TEXT,
@@ -65,6 +66,10 @@ def _db(data_dir: Path, user_id: str) -> sqlite3.Connection:
     columns = {row[1] for row in conn.execute('PRAGMA table_info(resources)').fetchall()}
     if 'error' not in columns:
         conn.execute('ALTER TABLE resources ADD COLUMN error TEXT')
+    if 'processed_count' not in columns:
+        conn.execute('ALTER TABLE resources ADD COLUMN processed_count INTEGER NOT NULL DEFAULT 0')
+    if 'progress_phase' not in columns:
+        conn.execute('ALTER TABLE resources ADD COLUMN progress_phase TEXT')
     conn.execute("CREATE INDEX IF NOT EXISTS messages_resource_date ON messages(resource_id, date)")
     conn.execute("CREATE INDEX IF NOT EXISTS messages_resource_author ON messages(resource_id, author_id)")
     conn.commit()
@@ -409,7 +414,11 @@ def _zip_message_rows(path: Path, resource_id: str):
 
 def build_router(current_user, data_dir: Path) -> APIRouter:
     def _index_resource(user_id: str, resource_id: str, filename: str, size: int, root: Path, original: Path, suffix: str):
+        conn = _db(data_dir, user_id)
         try:
+            conn.execute("UPDATE resources SET status='indexing', processed_count=0, progress_phase=? WHERE id=?",
+                         ("Préparation de l’archive" if suffix == ".zip" else "Lecture du fichier", resource_id))
+            conn.commit()
             if suffix == ".json":
                 rows = _json_message_rows(original, resource_id)
             elif suffix in {".html", ".htm"}:
@@ -418,32 +427,35 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                 rows = _zip_message_rows(original, resource_id)
             else:
                 raise ValueError("Format non pris en charge. Importe un export Telegram ZIP, JSON ou HTML.")
-            conn = _db(data_dir, user_id)
-            try:
-                count = 0
-                batch = []
-                for row in rows:
-                    batch.append(row)
-                    if len(batch) >= 1000:
-                        conn.executemany("INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)", batch)
-                        count += len(batch)
-                        batch.clear()
-                if batch:
+            conn.execute("UPDATE resources SET progress_phase='Extraction et indexation' WHERE id=?", (resource_id,))
+            conn.commit()
+            count = 0
+            batch = []
+            for row in rows:
+                batch.append(row)
+                if len(batch) >= 500:
                     conn.executemany("INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)", batch)
                     count += len(batch)
-                if count == 0:
-                    raise ValueError("Aucun message Telegram reconnu dans ce fichier. Vérifie qu’il s’agit d’un export HTML Telegram Desktop ou d’un export JSON.")
-                conn.execute("UPDATE resources SET message_count=?, status='ready', error=NULL WHERE id=?", (count, resource_id))
-                conn.commit()
-                logging.info("ORVYN resource indexing completed: resource=%s messages=%s", resource_id, count)
-            finally:
-                conn.close()
+                    batch.clear()
+                    conn.execute("UPDATE resources SET processed_count=?, message_count=?, progress_phase='Indexation des messages' WHERE id=?",
+                                 (count, count, resource_id))
+                    conn.commit()
+            if batch:
+                conn.executemany("INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)", batch)
+                count += len(batch)
+            if count == 0:
+                raise ValueError("Aucun message Telegram reconnu dans ce fichier. Vérifie qu’il s’agit d’un export HTML Telegram Desktop ou d’un export JSON.")
+            conn.execute("UPDATE resources SET message_count=?, processed_count=?, status='ready', progress_phase='Terminé', error=NULL WHERE id=?",
+                         (count, count, resource_id))
+            conn.commit()
+            logging.info("ORVYN resource indexing completed: resource=%s messages=%s", resource_id, count)
+            conn.close()
             _sync_global_resource(data_dir, user_id, resource_id)
+            return
         except Exception as exc:
             logging.exception("Resource indexing failed: user=%s resource=%s filename=%s", user_id, resource_id, filename)
-            conn = _db(data_dir, user_id)
             try:
-                conn.execute("UPDATE resources SET status='failed', error=? WHERE id=?", (str(exc)[:500], resource_id))
+                conn.execute("UPDATE resources SET status='failed', progress_phase='Échec', error=? WHERE id=?", (str(exc)[:500], resource_id))
                 conn.commit()
             finally:
                 conn.close()
@@ -744,7 +756,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             if suffix not in {".json", ".html", ".htm", ".zip"}:
                 raise HTTPException(status_code=415, detail="Seuls les fichiers JSON et HTML peuvent être réindexés.")
             conn.execute("DELETE FROM messages WHERE resource_id=?", (resource_id,))
-            conn.execute("UPDATE resources SET status='indexing', message_count=0, error=NULL WHERE id=?", (resource_id,))
+            conn.execute("UPDATE resources SET status='indexing', message_count=0, processed_count=0, progress_phase='En attente', error=NULL WHERE id=?", (resource_id,))
             conn.commit()
             background_tasks.add_task(_index_resource, user_id, resource_id, row["filename"], row["size_bytes"], root, original, suffix)
             return {"id": resource_id, "status": "indexing"}
