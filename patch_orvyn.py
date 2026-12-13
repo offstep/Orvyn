@@ -1421,7 +1421,7 @@ store_text = store_path.read_text()
 if "authoredPosts:" not in store_text and "posts: []," in store_text:
     store_text = store_text.replace(
         "posts: [],",
-        "posts: [],\\n        authoredPosts: [],\\n        profileSnapshots: [],\\n        profileFlags: null,\\n        photoId: null,",
+        "posts: []," + chr(10) + "        authoredPosts: []," + chr(10) + "        profileSnapshots: []," + chr(10) + "        profileFlags: null," + chr(10) + "        photoId: null,",
         1,
     )
     store_path.write_text(store_text)
