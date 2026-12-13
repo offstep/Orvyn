@@ -114,6 +114,7 @@ export function MessagesTab({ account }: { account: TgAccount }) {
   const hasFilters = !!query || authorFilter !== 'all' || !!fromDate || !!toDate || sortOrder !== 'newest';
 
   return <Section title="Publications Telegram" aside={<span className="messages-count">{messages.length} / {activePosts.length} affichée(s)</span>}>
+    <div className="messages-workspace">
     <div className="message-switch" role="tablist" aria-label="Type de publication">
       <button role="tab" aria-selected={mode==='authored'} className={mode==='authored'?'active':''} onClick={()=>{setMode('authored');setQuery('');setAuthorFilter('all');setCollectError(null);setCollectInfo(null);}}><LuPenLine size={15}/> Messages du compte <span>{account.authoredPosts?.length ?? 0}</span></button>
       <button role="tab" aria-selected={mode==='mentions'} className={mode==='mentions'?'active':''} onClick={()=>{setMode('mentions');setQuery('');setAuthorFilter('all');setCollectError(null);setCollectInfo(null);}}><LuAtSign size={15}/> Mentions publiques <span>{account.posts?.length ?? 0}</span></button>
@@ -121,6 +122,11 @@ export function MessagesTab({ account }: { account: TgAccount }) {
 
     <div className="messages-intro"><div className="messages-avatar">{(account.displayName || account.username).slice(0,1).toUpperCase()}</div><div><strong>@{account.username}</strong><small>{mode==='authored'?'Messages publics attribués à ce compte par la source.':'Publications publiques mentionnant ce username ; l’auteur est vérifié séparément.'}</small></div></div>
 
+    <div className="messages-overview" aria-label="Résumé des publications">
+      <div className="messages-overview-item"><span className="messages-overview-icon"><LuMessageSquareText size={17}/></span><span><strong>{account.authoredPosts?.length ?? 0}</strong><small>Publications attribuées</small></span></div>
+      <div className="messages-overview-item"><span className="messages-overview-icon"><LuAtSign size={17}/></span><span><strong>{account.posts?.length ?? 0}</strong><small>Mentions publiques</small></span></div>
+      <div className="messages-overview-item"><span className="messages-overview-icon"><LuUsers size={17}/></span><span><strong>{groupedMessages.length}</strong><small>Auteurs affichés</small></span></div>
+    </div>
     <div className="messages-actions">
       <button className="btn primary" onClick={() => void collectDeepResearch()} disabled={collecting}>{collecting ? "Collecte en cours…" : "Lancer la collecte approfondie"}</button>
       <button className="btn secondary" onClick={() => void searchExternalIndexes()} disabled={indexing}>{indexing ? "Exploration des index…" : "Explorer les index externes"}</button>
@@ -170,5 +176,6 @@ export function MessagesTab({ account }: { account: TgAccount }) {
         </section>;
       })}</div>}
     {mode==='mentions' && <p className="messages-disclaimer">Les résultats mentionnent le username cible. ORVYN distingue les publications attribuées à la cible, à un autre auteur et celles dont l’auteur ne peut pas être vérifié.</p>}
+    </div>
   </Section>;
 }
