@@ -648,7 +648,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             try:
                 conn.execute(
                     "INSERT INTO resources(id,filename,size_bytes,message_count,imported_at,status,error) VALUES(?,?,?,?,?,?,NULL)",
-                    (resource_id, filename, size, 0, datetime.now(timezone.utc).isoformat(), "queued"),
+                    (resource_id, filename, size, 0, datetime.now(timezone.utc).isoformat(), "indexing"),
                 )
                 conn.commit()
             finally:
@@ -869,7 +869,8 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             suffix = Path(row["filename"]).suffix.lower()
             if suffix not in {".json", ".html", ".htm", ".zip"}:
                 raise HTTPException(status_code=415, detail="Seuls les fichiers ZIP, JSON et HTML peuvent être réindexés.")
-            conn.execute("UPDATE resources SET status='queued', message_count=0, processed_count=0, progress_phase='En attente', error=NULL WHERE id=?", (resource_id,))
+            conn.execute("DELETE FROM messages WHERE resource_id=?", (resource_id,))
+            conn.execute("UPDATE resources SET status='indexing', message_count=0, processed_count=0, progress_phase='En attente du worker ZIP', error=NULL WHERE id=?", (resource_id,))
             conn.commit()
             pass  # Dedicated worker claims this durable queue item.
             return {"id": resource_id, "status": "indexing"}
