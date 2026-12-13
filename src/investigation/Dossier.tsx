@@ -9,6 +9,7 @@ import { TimelineTab } from './tabs/TimelineTab';
 import { EvidenceTab } from './tabs/EvidenceTab';
 import { AnalysisTab } from './tabs/AnalysisTab';
 import { MessagesTab } from './MessagesTab';
+import { HistoryTab } from './HistoryTab';
 
 const TABS = [
   { id: 'identity', n: '01', label: 'Identité numérique' },
@@ -17,6 +18,7 @@ const TABS = [
   { id: 'timeline', n: '04', label: 'Chronologie' },
   { id: 'evidence', n: '05', label: 'Éléments de preuve' },
   { id: 'analysis', n: '06', label: 'Analyse' },
+  { id: 'history', n: '07', label: 'Histoire' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
@@ -100,6 +102,7 @@ function DossierBody({ accountId }: { accountId: string }) {
               {tab === 'timeline' && <TimelineTab account={account} />}
               {tab === 'evidence' && <EvidenceTab account={account} />}
               {tab === 'analysis' && <AnalysisTab account={account} />}
+              {tab === 'history' && <HistoryTab account={account} />}
             </div>
           )}
         </div>
