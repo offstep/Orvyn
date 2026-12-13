@@ -39,8 +39,8 @@ export function TelegramPill({ onClick }: { onClick: () => void }) {
 export function Sidebar({ route, onGo, onTelegram }: { route: RouteId; onGo: (id: RouteId) => void; onTelegram: () => void }) {
   const u = useUserDisplay();
   return (
-    <aside className="sidebar" aria-label="Menu principal">
-      <button className="side-brand" onClick={() => onGo('overview')} aria-label="Accueil ORVYN"><Logo size={30} /></button>
+    <aside className="sidebar" aria-label="Menu principal"><div className="sidebar-orbit" aria-hidden="true" />
+      <button className="side-brand" onClick={() => onGo('overview')} aria-label="Accueil ORVYN"><span className="brand-mark-shell"><Logo size={30} /></span><span className="brand-copy-shell"><strong>ORVYN</strong><small>INTELLIGENCE WORKSPACE</small></span></button>
       <nav className="side-nav">
         {SECTIONS.map((sec) => (
           <div key={sec} className="side-group">
@@ -63,10 +63,10 @@ export function Sidebar({ route, onGo, onTelegram }: { route: RouteId; onGo: (id
 
 export function Topbar({ title, onMenu, onBell, unread, onTelegram }: { title: string; onMenu: () => void; onBell: () => void; unread: number; onTelegram: () => void }) {
   return (
-    <header className="topbar">
+    <header className="topbar"><div className="topbar-glow" aria-hidden="true" />
       <button className="icon-btn menu-btn" onClick={onMenu} aria-label="Ouvrir le menu"><LuMenu size={21} /></button>
       <div className="topbar-brand"><Logo size={24} /></div>
-      <h1 className="topbar-title">{title}</h1>
+      <div className="topbar-heading"><span className="topbar-kicker">ESPACE DE TRAVAIL</span><h1 className="topbar-title">{title}</h1></div>
       <div className="topbar-actions">
         <TelegramPill onClick={onTelegram} />
         <button className="icon-btn" onClick={onBell} aria-label="Alertes">
