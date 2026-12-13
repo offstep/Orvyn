@@ -584,6 +584,14 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                     ).fetchone()
                     if not row:
                         continue
+                    # Fresh queue entries rebuild cleanly; interrupted indexing keeps
+                    # its committed 500-message checkpoint and resumes without duplicates.
+                    if row["status"] == "queued":
+                        conn.execute("DELETE FROM messages WHERE resource_id=?", (row["id"],))
+                        conn.execute(
+                            "UPDATE resources SET message_count=0,processed_count=0 WHERE id=?",
+                            (row["id"],),
+                        )
                     conn.execute(
                         "UPDATE resources SET status='indexing',progress_phase='Worker : préparation' WHERE id=?",
                         (row["id"],),
