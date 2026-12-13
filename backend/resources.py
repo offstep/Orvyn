@@ -344,83 +344,109 @@ class _TelegramHTMLParser(HTMLParser):
 
 
 def _html_message_rows(path: Path, resource_id: str):
+    """Parse Telegram HTML in bounded chunks instead of reading the whole file."""
     try:
-        source = path.read_text(encoding="utf-8-sig")
-    except UnicodeDecodeError:
-        source = path.read_text(encoding="cp1252")
-    parser = _TelegramHTMLParser(path.stem)
-    parser.feed(source)
-    for message_id, author, date, text, chat in parser.rows:
-        yield (resource_id, message_id, None, author, date, text, chat, None)
+        handle = path.open("r", encoding="utf-8-sig")
+    except OSError:
+        raise
+    with handle:
+        parser = _TelegramHTMLParser(path.stem)
+        while True:
+            chunk = handle.read(64 * 1024)
+            if not chunk:
+                break
+            parser.feed(chunk)
+            rows, parser.rows = parser.rows, []
+            for message_id, author, date, body, chat in rows:
+                yield (resource_id, message_id, None, author, date, body, chat, None)
+        parser.close()
+        for message_id, author, date, body, chat in parser.rows:
+            yield (resource_id, message_id, None, author, date, body, chat, None)
 
 
 
 def _zip_message_rows(path: Path, resource_id: str):
-    """Unpack only Telegram conversation files into a temporary workspace, then parse them."""
+    """Stream selected Telegram ZIP members directly; no temporary full extraction."""
+    import ijson
+    import io
+
     with zipfile.ZipFile(path) as archive:
         entries = [item for item in archive.infolist() if not item.is_dir()]
         if len(entries) > 10000:
             raise ValueError("Archive ZIP trop complexe : limite de 10 000 fichiers.")
-
-        # Prefer Telegram's canonical JSON export; otherwise process its HTML message pages.
-        json_entries = [item for item in entries if Path(item.filename).name.lower() == "result.json"]
+        json_entries = [x for x in entries if Path(x.filename).name.lower() == "result.json"]
         if not json_entries:
-            json_entries = [item for item in entries if item.filename.lower().endswith(".json")]
-        selected = json_entries[:1]
-        if not selected:
-            html_entries = [item for item in entries if Path(item.filename).name.lower() == "messages.html"]
-            if not html_entries:
-                html_entries = [item for item in entries if item.filename.lower().endswith((".html", ".htm"))]
-            selected = html_entries
+            json_entries = [x for x in entries if x.filename.lower().endswith(".json")]
+        selected_json = json_entries[:1]
+        if selected_json:
+            selected = selected_json
+        else:
+            selected = [x for x in entries if Path(x.filename).name.lower() == "messages.html"]
+            if not selected:
+                selected = [x for x in entries if x.filename.lower().endswith((".html", ".htm"))]
         if not selected:
             raise ValueError("Aucun result.json ni fichier HTML de conversation trouvé dans cette archive Telegram.")
+        if sum(x.file_size for x in selected) > MAX_EXTRACTED_BYTES:
+            raise ValueError("Fichiers à traiter trop volumineux (limite : 500 Mo).")
+        for item in selected:
+            name = item.filename.replace("\\\\", "/")
+            if name.startswith("/") or ".." in Path(name).parts or ((item.external_attr >> 16) & 0o170000) == 0o120000:
+                raise ValueError("Archive ZIP invalide : chemin ou type de fichier interdit.")
+            if item.flag_bits & 0x1:
+                raise ValueError("Archive ZIP chiffrée non prise en charge.")
 
-        declared_size = sum(item.file_size for item in selected)
-        if declared_size > MAX_EXTRACTED_BYTES:
-            raise ValueError("Fichiers à extraire trop volumineux (limite : 500 Mo).")
-
-        with tempfile.TemporaryDirectory(prefix="orvyn-unzip-") as temp_dir:
-            workspace = Path(temp_dir)
-            extracted = []
-            actual_total = 0
+        if selected_json:
+            item = selected_json[0]
+            with archive.open(item, "r") as source:
+                prefix, title = None, Path(item.filename).stem
+                for pfx, event, value in ijson.parse(source):
+                    if pfx in {"name", "title", "chat.name"} and event in {"string", "number"}:
+                        title = str(value)
+                    if pfx == "" and event == "start_array":
+                        prefix = "item"
+                        break
+                    if pfx == "messages" and event == "start_array":
+                        prefix = "messages.item"
+                        break
+                if prefix is None:
+                    raise ValueError("Format JSON Telegram non reconnu : tableau 'messages' absent.")
+                source.seek(0)
+                for message in ijson.items(source, prefix):
+                    if isinstance(message, dict):
+                        yield from _message_rows({"name": title, "messages": [message]}, resource_id)
+        else:
             for item in selected:
-                # Reject absolute paths, traversal, symlinks and encrypted entries.
-                archive_name = item.filename.replace("\\\\", "/")
-                parts = Path(archive_name).parts
-                mode = (item.external_attr >> 16) & 0o170000
-                if archive_name.startswith("/") or ".." in parts or mode == 0o120000:
-                    raise ValueError("Archive ZIP invalide : chemin ou type de fichier interdit.")
-                if item.flag_bits & 0x1:
-                    raise ValueError("Archive ZIP chiffrée non prise en charge.")
-
-                target = workspace.joinpath(*parts)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(item, "r") as source, target.open("wb") as destination:
+                with archive.open(item, "r") as raw:
+                    stream = io.TextIOWrapper(raw, encoding="utf-8-sig", errors="replace")
+                    parser = _TelegramHTMLParser(Path(item.filename).stem)
                     while True:
-                        chunk = source.read(1024 * 1024)
+                        chunk = stream.read(64 * 1024)
                         if not chunk:
                             break
-                        actual_total += len(chunk)
-                        if actual_total > MAX_EXTRACTED_BYTES:
-                            raise ValueError("Archive ZIP trop volumineuse après décompression (limite : 500 Mo).")
-                        destination.write(chunk)
-                extracted.append(target)
-
-            if json_entries:
-                yield from _json_message_rows(extracted[0], resource_id)
-            else:
-                for html_path in extracted:
-                    yield from _html_message_rows(html_path, resource_id)
+                        parser.feed(chunk)
+                        rows, parser.rows = parser.rows, []
+                        for message_id, author, date, body, chat in rows:
+                            yield (resource_id, message_id, None, author, date, body, chat, None)
+                    parser.close()
+                    for message_id, author, date, body, chat in parser.rows:
+                        yield (resource_id, message_id, None, author, date, body, chat, None)
 
 def build_router(current_user, data_dir: Path) -> APIRouter:
     def _index_resource(user_id: str, resource_id: str, filename: str, size: int, root: Path, original: Path, suffix: str):
         conn = _db(data_dir, user_id)
         try:
-            # Rebuild from the original file on every attempt. This makes recovery
-            # after a process restart safe and prevents duplicate message rows.
-            conn.execute("DELETE FROM messages WHERE resource_id=?", (resource_id,))
-            conn.execute("UPDATE resources SET status='indexing', message_count=0, processed_count=0, progress_phase=? WHERE id=?",
-                         ("Préparation de l’archive" if suffix == ".zip" else "Lecture du fichier", resource_id))
+            state = conn.execute("SELECT status, processed_count FROM resources WHERE id=?", (resource_id,)).fetchone()
+            if not state:
+                raise ValueError("Ressource introuvable dans l'index.")
+            # A restart keeps committed 500-message batches and resumes from its checkpoint.
+            if state["status"] == "indexing":
+                resume_at = int(state["processed_count"] or 0)
+            else:
+                conn.execute("DELETE FROM messages WHERE resource_id=?", (resource_id,))
+                conn.execute("UPDATE resources SET message_count=0, processed_count=0 WHERE id=?", (resource_id,))
+                resume_at = 0
+            conn.execute("UPDATE resources SET status='indexing', progress_phase=? WHERE id=?",
+                         ("Reprise de l’indexation" if resume_at else ("Lecture progressive du ZIP" if suffix == ".zip" else "Lecture du fichier"), resource_id))
             conn.commit()
             if suffix == ".json":
                 rows = _json_message_rows(original, resource_id)
@@ -432,9 +458,13 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                 raise ValueError("Format non pris en charge. Importe un export Telegram ZIP, JSON ou HTML.")
             conn.execute("UPDATE resources SET progress_phase='Extraction et indexation' WHERE id=?", (resource_id,))
             conn.commit()
-            count = 0
+            count = resume_at
+            skipped = 0
             batch = []
             for row in rows:
+                if skipped < resume_at:
+                    skipped += 1
+                    continue
                 batch.append(row)
                 if len(batch) >= 500:
                     conn.executemany("INSERT INTO messages VALUES(?,?,?,?,?,?,?,?)", batch)
