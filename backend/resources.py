@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import html as html_lib
@@ -404,6 +405,58 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                 conn.commit()
             finally:
                 conn.close()
+
+    @router.on_event("startup")
+    async def recover_interrupted_indexing():
+        """Resume durable imports left in 'indexing' when a Railway process restarted."""
+        resources_root = data_dir / "resources"
+        if not resources_root.exists():
+            return
+        resumed = 0
+        for user_root in resources_root.iterdir():
+            if not user_root.is_dir():
+                continue
+            database = user_root / "index.sqlite3"
+            if not database.is_file():
+                continue
+            try:
+                conn = sqlite3.connect(database, timeout=10)
+                conn.row_factory = sqlite3.Row
+                pending = conn.execute(
+                    "SELECT id,filename,size_bytes FROM resources WHERE status='indexing'"
+                ).fetchall()
+                conn.close()
+            except Exception:
+                logging.exception("Could not inspect pending ORVYN imports: %s", database)
+                continue
+            for row in pending:
+                resource_id = str(row["id"])
+                try:
+                    root, original = _paths(data_dir, user_root.name, resource_id)
+                    if not original.is_file():
+                        conn = _db(data_dir, user_root.name)
+                        try:
+                            conn.execute(
+                                "UPDATE resources SET status='failed',error=? WHERE id=?",
+                                ("Fichier original introuvable après redémarrage du serveur.", resource_id),
+                            )
+                            conn.commit()
+                        finally:
+                            conn.close()
+                        continue
+                    suffix = Path(row["filename"]).suffix.lower()
+                    if suffix not in {".zip", ".json", ".html", ".htm"}:
+                        continue
+                    asyncio.create_task(asyncio.to_thread(
+                        _index_resource, user_root.name, resource_id, row["filename"],
+                        row["size_bytes"], root, original, suffix
+                    ))
+                    resumed += 1
+                    logging.info("Resumed interrupted ORVYN indexing: resource=%s filename=%s", resource_id, row["filename"])
+                except Exception:
+                    logging.exception("Could not resume ORVYN resource: %s", resource_id)
+        if resumed:
+            logging.info("ORVYN startup recovery queued %s interrupted resource(s)", resumed)
 
     async def upload(
         background_tasks: BackgroundTasks,
