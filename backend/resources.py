@@ -121,16 +121,22 @@ def _global_db(data_dir: Path) -> sqlite3.Connection:
                          resource["error"] if "error" in resource.keys() else None),
                     ).rowcount
                     if inserted:
-                        rows = old.execute(
+                        cursor = old.execute(
                             """SELECT resource_id,message_id,author_id,author,date,text,chat,reply_to
                             FROM messages WHERE resource_id=?""", (resource["id"],)
-                        ).fetchall()
-                        conn.executemany(
-                            """INSERT INTO global_messages
-                            (owner_id,resource_id,message_id,author_id,author,date,text,chat,reply_to)
-                            VALUES(?,?,?,?,?,?,?,?,?)""",
-                            [(owner_id, *tuple(row)) for row in rows],
                         )
+                        insert_sql = """INSERT INTO global_messages
+                            (owner_id,resource_id,message_id,author_id,author,date,text,chat,reply_to)
+                            VALUES(?,?,?,?,?,?,?,?,?)"""
+                        while True:
+                            rows = cursor.fetchmany(500)
+                            if not rows:
+                                break
+                            conn.executemany(
+                                insert_sql,
+                                [(owner_id, *tuple(row)) for row in rows],
+                            )
+                            conn.commit()
                 old.close()
                 conn.execute(
                     "INSERT OR REPLACE INTO global_legacy_imports(source_path,imported_at) VALUES(?,?)",
@@ -161,17 +167,23 @@ def _sync_global_resource(data_dir: Path, user_id: str, resource_id: str) -> Non
             "DELETE FROM global_messages WHERE owner_id=? AND resource_id=?",
             (str(uuid.UUID(user_id)), resource_id),
         )
-        rows = local.execute(
+        cursor = local.execute(
             """SELECT message_id,author_id,author,date,text,chat,reply_to
             FROM messages WHERE resource_id=?""", (resource_id,)
-        ).fetchall()
-        shared.executemany(
-            """INSERT INTO global_messages
-            (owner_id,resource_id,message_id,author_id,author,date,text,chat,reply_to)
-            VALUES(?,?,?,?,?,?,?,?,?)""",
-            [(str(uuid.UUID(user_id)), resource_id, *tuple(row)) for row in rows],
         )
-        shared.commit()
+        owner = str(uuid.UUID(user_id))
+        insert_sql = """INSERT INTO global_messages
+            (owner_id,resource_id,message_id,author_id,author,date,text,chat,reply_to)
+            VALUES(?,?,?,?,?,?,?,?,?)"""
+        while True:
+            rows = cursor.fetchmany(500)
+            if not rows:
+                break
+            shared.executemany(
+                insert_sql,
+                [(owner, resource_id, *tuple(row)) for row in rows],
+            )
+            shared.commit()
     finally:
         local.close()
         shared.close()
