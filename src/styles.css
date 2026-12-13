@@ -749,3 +749,23 @@ select { background: var(--panel-2); border: 1px solid var(--line-2); border-rad
  .resource-meta strong { font-size:12px; }
  .resource-upload-eta { align-items:flex-start; flex-direction:column; }
 }
+
+
+/* Messages regroupés par utilisateur — cartes en profondeur légère */
+.messages-user-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:18px;perspective:1200px;align-items:start}
+.messages-user-card{min-width:0;border:1px solid var(--line,rgba(148,163,184,.2));border-radius:20px;background:linear-gradient(145deg,rgba(255,255,255,.075),rgba(255,255,255,.018));box-shadow:0 12px 28px rgba(0,0,0,.12),inset 0 1px 0 rgba(255,255,255,.07);overflow:hidden;transform:translateZ(0);transition:transform .22s ease,box-shadow .22s ease,border-color .22s ease}
+.messages-user-card:hover{transform:translateY(-4px) rotateX(1deg);box-shadow:0 20px 38px rgba(0,0,0,.19),inset 0 1px 0 rgba(255,255,255,.1);border-color:rgba(120,160,255,.35)}
+.messages-user-card-head{width:100%;display:flex;align-items:center;gap:12px;padding:16px;background:transparent;border:0;color:inherit;text-align:left;cursor:pointer}
+.messages-user-avatar{width:42px;height:42px;flex:0 0 42px;display:grid;place-items:center;border-radius:14px;background:linear-gradient(145deg,rgba(96,165,250,.28),rgba(99,102,241,.12));border:1px solid rgba(148,163,184,.25);font-weight:800;font-size:15px}
+.messages-user-meta{display:grid;gap:4px;min-width:0;flex:1}
+.messages-user-meta strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.messages-user-meta small{color:var(--muted,#94a3b8);font-size:11px}
+.messages-user-count{white-space:nowrap;padding:5px 9px;border-radius:999px;background:rgba(148,163,184,.12);font-size:11px;color:var(--muted,#94a3b8)}
+.messages-user-chevron{flex:0 0 auto;transition:transform .2s ease;color:var(--muted,#94a3b8)}
+.messages-user-card.is-collapsed .messages-user-chevron{transform:rotate(-90deg)}
+.messages-user-posts{display:grid;gap:10px;padding:0 12px 12px}
+.messages-user-posts .public-message{margin:0;border-radius:14px;background:rgba(15,23,42,.22);box-shadow:none}
+.messages-user-card.kind-target .messages-user-avatar{background:linear-gradient(145deg,rgba(16,185,129,.25),rgba(20,184,166,.1))}
+.messages-user-card.kind-unknown .messages-user-avatar{background:linear-gradient(145deg,rgba(245,158,11,.2),rgba(148,163,184,.08))}
+@media(max-width:640px){.messages-user-grid{grid-template-columns:minmax(0,1fr);gap:13px}.messages-user-card-head{padding:13px}.messages-user-posts{padding:0 9px 9px}.messages-user-card:hover{transform:none}}
+@media(prefers-reduced-motion:reduce){.messages-user-card,.messages-user-chevron{transition:none}}
