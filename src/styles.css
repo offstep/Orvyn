@@ -1090,3 +1090,37 @@ pre, code, .mono, .resource-meta strong, .resource-message p, .public-message-te
  .overview-stat small { display:block;grid-column:2;margin:0; }
  .overview-shortcut { padding:14px; }
 }
+
+/* ───── Messages — profondeur et ergonomie, palette ORVYN conservée ───── */
+.messages-workspace { display:grid; gap:18px; min-width:0; }
+.messages-workspace .messages-intro { position:relative; overflow:hidden; display:flex; align-items:center; gap:14px; padding:18px; border:1px solid var(--line-2); border-radius:18px; background:linear-gradient(145deg,rgba(139,123,255,.10),transparent 58%),var(--panel); box-shadow:0 12px 26px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.055); }
+.messages-workspace .messages-intro::after { content:""; position:absolute; width:150px; height:150px; right:-55px; top:-85px; border-radius:50%; background:var(--accent-soft); filter:blur(5px); pointer-events:none; }
+.messages-workspace .messages-avatar { box-shadow:0 7px 18px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.16); }
+.messages-overview { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.messages-overview-item { min-width:0; display:flex; align-items:center; gap:11px; padding:14px; border-radius:16px; border:1px solid var(--line); background:linear-gradient(150deg,rgba(255,255,255,.035),transparent 70%),var(--panel); box-shadow:0 7px 18px rgba(0,0,0,.16),inset 0 1px 0 rgba(255,255,255,.045); }
+.messages-overview-icon { width:36px; height:36px; flex:none; display:grid; place-items:center; border-radius:11px; color:var(--accent-2); background:var(--accent-soft); border:1px solid rgba(139,123,255,.18); }
+.messages-overview-item strong { display:block; font-size:19px; line-height:1.15; font-weight:750; font-variant-numeric:tabular-nums; }
+.messages-overview-item small { display:block; margin-top:4px; color:var(--text-3); font-size:11.5px; line-height:1.3; }
+.messages-workspace .message-switch { padding:5px; border-radius:15px; background:var(--bg-2); border:1px solid var(--line); box-shadow:inset 0 2px 5px rgba(0,0,0,.22); }
+.messages-workspace .message-switch button { min-height:42px; border-radius:11px; transition:background .2s,box-shadow .2s,transform .2s; }
+.messages-workspace .message-switch button.active { background:linear-gradient(145deg,rgba(139,123,255,.22),rgba(139,123,255,.08)),var(--panel-2); box-shadow:0 4px 12px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.08); }
+.messages-workspace .messages-actions { display:flex; flex-wrap:wrap; gap:9px; padding:13px; border:1px solid var(--line); border-radius:16px; background:var(--bg-2); box-shadow:inset 0 1px 0 rgba(255,255,255,.035); }
+.messages-workspace .messages-actions .btn { flex:1 1 190px; min-width:0; white-space:normal; line-height:1.25; }
+.messages-workspace .messages-filter-panel { padding:14px; border:1px solid var(--line); border-radius:16px; background:linear-gradient(150deg,rgba(255,255,255,.025),transparent 65%),var(--panel); box-shadow:0 8px 20px rgba(0,0,0,.15),inset 0 1px 0 rgba(255,255,255,.04); }
+.messages-workspace .messages-user-card { border-radius:17px; border:1px solid var(--line-2); background:linear-gradient(155deg,rgba(255,255,255,.035),transparent 60%),var(--panel); box-shadow:0 10px 24px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.045); overflow:hidden; transition:transform .22s var(--ease),box-shadow .22s var(--ease),border-color .22s; }
+.messages-workspace .messages-user-card:hover { transform:translateY(-2px); box-shadow:0 15px 30px rgba(0,0,0,.26),inset 0 1px 0 rgba(255,255,255,.06); border-color:rgba(139,123,255,.28); }
+.messages-workspace .public-message { border-radius:14px; border:1px solid var(--line); background:var(--bg-2); box-shadow:inset 0 1px 0 rgba(255,255,255,.035); }
+.messages-workspace .messages-empty { border:1px dashed var(--line-2); border-radius:18px; background:radial-gradient(ellipse at 50% 0%,var(--accent-soft),transparent 65%),var(--panel); }
+@media (max-width:680px) {
+ .messages-workspace { gap:14px; }
+ .messages-overview { gap:7px; }
+ .messages-overview-item { align-items:flex-start; flex-direction:column; gap:8px; padding:11px 9px; border-radius:13px; }
+ .messages-overview-icon { width:32px; height:32px; }
+ .messages-overview-item strong { font-size:17px; }
+ .messages-overview-item small { font-size:10.5px; }
+ .messages-workspace .messages-intro { padding:14px; }
+ .messages-workspace .messages-actions { padding:10px; }
+ .messages-workspace .messages-actions .btn { flex-basis:100%; width:100%; }
+ .messages-workspace .messages-filter-panel { padding:11px; }
+}
+@media (prefers-reduced-motion:reduce) { .messages-workspace .messages-user-card { transition:none; } }
