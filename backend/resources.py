@@ -21,7 +21,25 @@ from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/resources", tags=["resources"])
 _RECOVERY_CALLBACK = None
+_WORKER_CALLBACK = None
 _RECOVERY_TASKS: set[asyncio.Task] = set()
+
+
+async def run_worker_forever() -> None:
+    """Dedicated worker entry point; API and worker share the Railway data volume."""
+    if _WORKER_CALLBACK is None:
+        raise RuntimeError("Resource worker callback was not initialized by the application.")
+    logging.info("ORVYN archive worker started")
+    while True:
+        try:
+            processed = await _WORKER_CALLBACK()
+            if not processed:
+                await asyncio.sleep(2)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logging.exception("ORVYN archive worker loop failed")
+            await asyncio.sleep(5)
 
 
 async def recover_pending_resources() -> None:
@@ -377,7 +395,7 @@ def _zip_message_rows(path: Path, resource_id: str):
         json_entries = [x for x in entries if Path(x.filename).name.lower() == "result.json"]
         if not json_entries:
             json_entries = [x for x in entries if x.filename.lower().endswith(".json")]
-        selected_json = json_entries[:1]
+        selected_json = json_entries
         if selected_json:
             selected = selected_json
         else:
@@ -396,25 +414,25 @@ def _zip_message_rows(path: Path, resource_id: str):
                 raise ValueError("Archive ZIP chiffrée non prise en charge.")
 
         if selected_json:
-            item = selected_json[0]
-            with archive.open(item, "r") as source:
-                prefix, title = None, Path(item.filename).stem
-                for pfx, event, value in ijson.parse(source):
-                    if pfx in {"name", "title", "chat.name"} and event in {"string", "number"}:
-                        title = str(value)
-                    if pfx == "" and event == "start_array":
-                        prefix = "item"
-                        break
-                    if pfx == "messages" and event == "start_array":
-                        prefix = "messages.item"
-                        break
-                if prefix is None:
-                    raise ValueError("Format JSON Telegram non reconnu : tableau 'messages' absent.")
-                source.seek(0)
-                for message in ijson.items(source, prefix):
-                    if isinstance(message, dict):
-                        yield from _message_rows({"name": title, "messages": [message]}, resource_id)
-        else:
+            for item in selected_json:
+                with archive.open(item, "r") as source:
+                    prefix, title = None, Path(item.filename).stem
+                    for pfx, event, value in ijson.parse(source):
+                        if pfx in {"name", "title", "chat.name"} and event in {"string", "number"}:
+                            title = str(value)
+                        if pfx == "" and event == "start_array":
+                            prefix = "item"
+                            break
+                        if pfx == "messages" and event == "start_array":
+                            prefix = "messages.item"
+                            break
+                    if prefix is None:
+                        continue
+                    source.seek(0)
+                    for message in ijson.items(source, prefix):
+                        if isinstance(message, dict):
+                            yield from _message_rows({"name": title, "messages": [message]}, resource_id)
+            return
             for item in selected:
                 with archive.open(item, "r") as raw:
                     stream = io.TextIOWrapper(raw, encoding="utf-8-sig", errors="replace")
@@ -546,8 +564,63 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         if resumed:
             logging.info("ORVYN startup recovery queued %s interrupted resource(s)", resumed)
 
-    global _RECOVERY_CALLBACK
+    async def process_queued_resources() -> int:
+        """Claim and process one queued/interrupted archive at a time."""
+        resources_root = data_dir / "resources"
+        if not resources_root.exists():
+            return 0
+        for user_root in resources_root.iterdir():
+            if not user_root.is_dir():
+                continue
+            database = user_root / "index.sqlite3"
+            if not database.is_file():
+                continue
+            try:
+                conn = _db(data_dir, user_root.name)
+                try:
+                    row = conn.execute(
+                        "SELECT id,filename,size_bytes,status FROM resources "
+                        "WHERE status IN ('queued','indexing') ORDER BY imported_at LIMIT 1"
+                    ).fetchone()
+                    if not row:
+                        continue
+                    conn.execute(
+                        "UPDATE resources SET status='indexing',progress_phase='Worker : préparation' WHERE id=?",
+                        (row["id"],),
+                    )
+                    conn.commit()
+                    resource_id = str(row["id"])
+                    filename = str(row["filename"])
+                    size = int(row["size_bytes"])
+                finally:
+                    conn.close()
+                root, original = _paths(data_dir, user_root.name, resource_id)
+                if not original.is_file():
+                    conn = _db(data_dir, user_root.name)
+                    try:
+                        conn.execute(
+                            "UPDATE resources SET status='failed',progress_phase='Échec',error=? WHERE id=?",
+                            ("Fichier original introuvable après redémarrage du worker.", resource_id),
+                        )
+                        conn.commit()
+                    finally:
+                        conn.close()
+                    return 1
+                suffix = Path(filename).suffix.lower()
+                if suffix not in {".zip", ".json", ".html", ".htm"}:
+                    continue
+                await asyncio.to_thread(
+                    _index_resource, user_root.name, resource_id, filename, size, root, original, suffix
+                )
+                return 1
+            except Exception:
+                logging.exception("ORVYN worker could not process queued resource in %s", user_root)
+                return 1
+        return 0
+
+    global _RECOVERY_CALLBACK, _WORKER_CALLBACK
     _RECOVERY_CALLBACK = recover_interrupted_indexing
+    _WORKER_CALLBACK = process_queued_resources
 
     async def upload(
         background_tasks: BackgroundTasks,
@@ -567,12 +640,12 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             try:
                 conn.execute(
                     "INSERT INTO resources(id,filename,size_bytes,message_count,imported_at,status,error) VALUES(?,?,?,?,?,?,NULL)",
-                    (resource_id, filename, size, 0, datetime.now(timezone.utc).isoformat(), "indexing"),
+                    (resource_id, filename, size, 0, datetime.now(timezone.utc).isoformat(), "queued"),
                 )
                 conn.commit()
             finally:
                 conn.close()
-            background_tasks.add_task(_index_resource, user_id, resource_id, filename, size, root, original, suffix)
+            pass  # Dedicated worker claims this durable queue item.
             return {"id": resource_id, "filename": filename, "size_bytes": size, "message_count": 0, "status": "indexing"}
         except Exception:
             shutil.rmtree(root, ignore_errors=True)
@@ -689,7 +762,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                 conn.commit()
             finally:
                 conn.close()
-            background_tasks.add_task(_index_resource, user_id, resource_id, meta["filename"], size, resource_root, original, Path(meta["filename"]).suffix.lower())
+            pass  # Dedicated worker claims this durable queue item.
             shutil.rmtree(root, ignore_errors=True)
             return {"id": resource_id, "filename": meta["filename"], "size_bytes": size, "message_count": 0, "status": "indexing"}
         except Exception:
@@ -787,11 +860,10 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                 raise HTTPException(status_code=404, detail="Fichier original introuvable sur le serveur. Supprime cette ressource et importe à nouveau le fichier JSON ou HTML.")
             suffix = Path(row["filename"]).suffix.lower()
             if suffix not in {".json", ".html", ".htm", ".zip"}:
-                raise HTTPException(status_code=415, detail="Seuls les fichiers JSON et HTML peuvent être réindexés.")
-            conn.execute("DELETE FROM messages WHERE resource_id=?", (resource_id,))
-            conn.execute("UPDATE resources SET status='indexing', message_count=0, processed_count=0, progress_phase='En attente', error=NULL WHERE id=?", (resource_id,))
+                raise HTTPException(status_code=415, detail="Seuls les fichiers ZIP, JSON et HTML peuvent être réindexés.")
+            conn.execute("UPDATE resources SET status='queued', message_count=0, processed_count=0, progress_phase='En attente', error=NULL WHERE id=?", (resource_id,))
             conn.commit()
-            background_tasks.add_task(_index_resource, user_id, resource_id, row["filename"], row["size_bytes"], root, original, suffix)
+            pass  # Dedicated worker claims this durable queue item.
             return {"id": resource_id, "status": "indexing"}
         finally:
             conn.close()
