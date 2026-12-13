@@ -835,18 +835,26 @@ def _read_upload_meta(root: Path) -> dict[str, Any]:
             missing = [i for i in range(count) if not (parts / (str(i) + ".part")).is_file() or (parts / (str(i) + ".part")).stat().st_size != min(chunk_size, size - i * chunk_size)]
             if missing:
                 raise HTTPException(status_code=409, detail={"message": "Certains blocs manquent ou sont incomplets.", "missing_chunks": missing[:100]})
-            resource_id = str(uuid.uuid4())
+            # Stable IDs close the crash window between inserting the resource
+            # row and persisting the upload's completion marker.
+            resource_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "orvyn-upload:" + str(uuid.UUID(user_id)) + ":" + upload_id))
             resource_root, original = _paths(data_dir, user_id, resource_id)
             resource_root.mkdir(parents=True, exist_ok=True)
             try:
-                await asyncio.to_thread(_assemble_upload, parts, original, size, count)
                 conn = _db(data_dir, user_id)
                 try:
-                    conn.execute("INSERT INTO resources(id,filename,size_bytes,message_count,imported_at,status,error) VALUES(?,?,?,?,?,?,NULL)",
-                                 (resource_id, meta["filename"], size, 0, datetime.now(timezone.utc).isoformat(), "indexing"))
-                    conn.commit()
+                    existing = conn.execute("SELECT id FROM resources WHERE id=?", (resource_id,)).fetchone()
                 finally:
                     conn.close()
+                if not existing:
+                    await asyncio.to_thread(_assemble_upload, parts, original, size, count)
+                    conn = _db(data_dir, user_id)
+                    try:
+                        conn.execute("INSERT OR IGNORE INTO resources(id,filename,size_bytes,message_count,imported_at,status,error) VALUES(?,?,?,?,?,?,NULL)",
+                                     (resource_id, meta["filename"], size, 0, datetime.now(timezone.utc).isoformat(), "indexing"))
+                        conn.commit()
+                    finally:
+                        conn.close()
                 meta["completed_resource_id"] = resource_id
                 meta["completed_at"] = datetime.now(timezone.utc).isoformat()
                 temporary_meta = root / ("upload." + uuid.uuid4().hex + ".tmp")
