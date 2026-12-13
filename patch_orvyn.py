@@ -1413,3 +1413,15 @@ with styles_path.open("a") as styles:
  .resource-upload-eta { align-items:flex-start; flex-direction:column; }
 }
 """)
+
+
+# Phase 21: keep the legacy packaged account model compatible with the maintained type.
+store_path = p("src/store/store.tsx")
+store_text = store_path.read_text()
+if "authoredPosts:" not in store_text and "posts: []," in store_text:
+    store_text = store_text.replace(
+        "posts: [],",
+        "posts: [],\\n        authoredPosts: [],\\n        profileSnapshots: [],\\n        profileFlags: null,\\n        photoId: null,",
+        1,
+    )
+    store_path.write_text(store_text)
