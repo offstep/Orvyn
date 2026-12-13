@@ -838,12 +838,14 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             resource_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "orvyn-upload:" + str(uuid.UUID(user_id)) + ":" + upload_id))
             resource_root, original = _paths(data_dir, user_id, resource_id)
             resource_root.mkdir(parents=True, exist_ok=True)
+            resource_registered = False
             try:
                 conn = _db(data_dir, user_id)
                 try:
                     existing = conn.execute("SELECT id FROM resources WHERE id=?", (resource_id,)).fetchone()
                 finally:
                     conn.close()
+                resource_registered = bool(existing)
                 if not existing:
                     await asyncio.to_thread(_assemble_upload, parts, original, size, count)
                     conn = _db(data_dir, user_id)
@@ -851,6 +853,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                         conn.execute("INSERT OR IGNORE INTO resources(id,filename,size_bytes,message_count,imported_at,status,error) VALUES(?,?,?,?,?,?,NULL)",
                                      (resource_id, meta["filename"], size, 0, datetime.now(timezone.utc).isoformat(), "indexing"))
                         conn.commit()
+                        resource_registered = True
                     finally:
                         conn.close()
                 meta["completed_resource_id"] = resource_id
@@ -860,7 +863,8 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                 os.replace(temporary_meta, root / "upload.json")
                 return {"id": resource_id, "filename": meta["filename"], "size_bytes": size, "message_count": 0, "status": "indexing"}
             except Exception:
-                shutil.rmtree(resource_root, ignore_errors=True)
+                if not resource_registered:
+                    shutil.rmtree(resource_root, ignore_errors=True)
                 raise
             finally:
                 fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
