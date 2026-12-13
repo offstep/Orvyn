@@ -1361,3 +1361,55 @@ resources_text = resources_path.read_text()
 resources_text = resources_text.replace('accept=".json,.html,.htm,application/json,text/html"', 'accept=".zip,.json,.html,.htm,application/zip,application/json,text/html"')
 resources_text = resources_text.replace('Ajoute un export Telegram JSON ou HTML. Taille maximale : 250 Mo.', 'Ajoute un export Telegram ZIP, JSON ou HTML. Les ZIP sont ouverts puis leurs messages sont indexés.')
 resources_path.write_text(resources_text)
+
+
+# Phase 20: refreshed archive library, indexing activity and upload ETA.
+styles_path = p("src/styles.css")
+with styles_path.open("a") as styles:
+    styles.write("""
+/* ORVYN archive library refresh */
+.resource-library { overflow:hidden; }
+.resource-library-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; padding:22px var(--pad) 16px; }
+.resource-library-heading h2 { display:flex; align-items:center; gap:9px; margin:5px 0 6px; font-size:18px; letter-spacing:-.025em; }
+.resource-library-heading h2 svg { color:var(--accent-2); }
+.resource-library-heading p { max-width:520px; margin:0; color:var(--text-3); font-size:12.5px; line-height:1.5; }
+.resource-kicker { color:var(--accent-2); font-size:9px; font-weight:800; letter-spacing:.16em; }
+.resource-overview { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; padding:0 var(--pad) 16px; }
+.resource-overview > div { display:grid; gap:4px; min-width:0; padding:12px; border:1px solid var(--line); border-radius:13px; background:var(--bg-2); }
+.resource-overview strong { font-size:18px; letter-spacing:-.03em; font-variant-numeric:tabular-nums; }
+.resource-overview span { color:var(--text-3); font-size:10.5px; line-height:1.3; }
+.resource-library-search { display:flex; align-items:center; gap:9px; height:43px; margin:0 var(--pad) 12px; padding:0 12px; border:1px solid var(--line-2); border-radius:12px; background:var(--bg-2); color:var(--text-3); }
+.resource-library-search:focus-within { border-color:var(--accent); }
+.resource-library-search input { width:100%; min-width:0; border:0; outline:0; background:transparent; color:var(--text); font-size:12.5px; }
+.resource-list { display:grid; gap:7px; padding:4px var(--pad) 16px; }
+.resource-row { min-width:0; padding:11px; border:1px solid var(--line); border-radius:15px; background:var(--panel-2); transition:border-color .2s,background .2s,transform .2s; }
+.resource-row:hover { border-color:var(--line-2); transform:translateY(-1px); }
+.resource-row.active { background:var(--accent-soft); border-color:rgba(139,123,255,.38); }
+.resource-main { gap:13px; }
+.resource-file { width:44px; height:44px; border:1px solid var(--line); }
+.resource-meta { flex:1; gap:6px; }
+.resource-meta strong { font-size:13px; line-height:1.4; }
+.resource-status { width:max-content; max-width:100%; padding:4px 8px; border-radius:999px; font-size:9px; font-weight:750; letter-spacing:.025em; }
+.resource-status-ready { color:var(--green); background:rgba(62,207,154,.1); }
+.resource-status-indexing { color:var(--accent-2); background:var(--accent-soft); }
+.resource-status-failed { color:#f6a39d; background:rgba(239,106,98,.1); }
+.resource-index-progress { display:block; height:6px; overflow:hidden; border-radius:99px; background:var(--bg-2); border:1px solid var(--line); }
+.resource-index-progress-fill { display:block; width:38%; height:100%; border-radius:99px; background:var(--accent); animation:resourceProgress 1.6s ease-in-out infinite; }
+@keyframes resourceProgress { 0% { transform:translateX(-110%); } 100% { transform:translateX(290%); } }
+.resource-progress-phase { color:var(--text-2)!important; }
+.resource-empty-compact { min-height:120px; }
+.resource-upload-eta { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:5px 12px; margin:9px 0 3px; }
+.resource-upload-eta strong { color:var(--accent-2); font-size:12px; }
+.resource-upload-eta small { margin:0; font-size:10.5px; }
+@media(max-width:600px) {
+ .resource-library-heading { padding:18px 15px 14px; }
+ .resource-overview { grid-template-columns:repeat(2,minmax(0,1fr)); padding:0 15px 14px; }
+ .resource-library-search { margin-left:15px; margin-right:15px; }
+ .resource-list { padding-left:10px; padding-right:10px; }
+ .resource-row { padding:9px 7px; gap:6px; }
+ .resource-main { gap:9px; }
+ .resource-file { width:38px; height:38px; }
+ .resource-meta strong { font-size:12px; }
+ .resource-upload-eta { align-items:flex-start; flex-direction:column; }
+}
+""")
