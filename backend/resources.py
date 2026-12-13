@@ -449,8 +449,8 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                          (count, count, resource_id))
             conn.commit()
             logging.info("ORVYN resource indexing completed: resource=%s messages=%s", resource_id, count)
-            conn.close()
             _sync_global_resource(data_dir, user_id, resource_id)
+            conn.close()
             return
         except Exception as exc:
             logging.exception("Resource indexing failed: user=%s resource=%s filename=%s", user_id, resource_id, filename)
