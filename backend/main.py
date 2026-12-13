@@ -62,6 +62,11 @@ mcp_http_app = orvyn_mcp.streamable_http_app()
 @contextlib.asynccontextmanager
 async def app_lifespan(_app):
     async with orvyn_mcp.session_manager.run():
+        try:
+            from .resources import recover_pending_resources
+        except ImportError:
+            from resources import recover_pending_resources
+        await recover_pending_resources()
         yield
 
 
