@@ -130,17 +130,30 @@ export function ResourcesPage() {
     {notice && <div className="resource-notice">{notice}</div>}
     {error && <div className="resource-error">{error}</div>}
     <section className="panel resource-library">
-      <div className="panel-head"><h2><LuHardDrive size={18}/> Bibliothèque d’exports</h2><button className="icon-btn" onClick={() => refresh().catch(e => setError(e.message))} aria-label="Actualiser"><LuRefreshCw size={16}/></button></div>
-      {items.length === 0 ? <div className="resource-empty"><LuFileJson size={32}/><strong>Aucune ressource importée</strong><p>Ajoute un export Telegram ZIP, JSON ou HTML. Les ZIP sont ouverts puis leurs messages sont indexés. Taille maximale : 250 Mo.</p></div> :
-        <div className="resource-list">{items.map((r) => <div className={`resource-row ${selected === r.id ? 'active' : ''}`} key={r.id}>
+      <div className="resource-library-heading"><div><span className="resource-kicker">ESPACE PRIVÉ</span><h2><LuHardDrive size={19}/> Ta bibliothèque</h2><p>Retrouve tes archives, suis leur traitement et explore les conversations indexées.</p></div><button className="icon-btn" onClick={() => refresh().catch(e => setError(e.message))} aria-label="Actualiser"><LuRefreshCw size={16}/></button></div>
+      <div className="resource-overview">
+        <div><strong>{items.length}</strong><span>Archives</span></div>
+        <div><strong>{readyCount}</strong><span>Disponibles</span></div>
+        <div><strong>{indexingCount}</strong><span>En traitement</span></div>
+        <div><strong>{totalMessages.toLocaleString('fr-FR')}</strong><span>Messages indexés</span></div>
+      </div>
+      {items.length > 0 && <label className="resource-library-search"><LuSearch size={17}/><input value={libraryQuery} onChange={e => setLibraryQuery(e.target.value)} placeholder="Rechercher une archive par nom…"/></label>}
+      {items.length === 0 ? <div className="resource-empty"><LuFileJson size={32}/><strong>Ta bibliothèque est vide</strong><p>Importe un export Telegram ZIP, JSON ou HTML. ORVYN conservera le fichier original dans ton espace privé.</p></div> :
+        filteredItems.length === 0 ? <div className="resource-empty resource-empty-compact"><strong>Aucune archive trouvée</strong><p>Essaie avec un autre nom de fichier.</p></div> :
+        <div className="resource-list">{filteredItems.map((r) => <div className={`resource-row ${selected === r.id ? 'active' : ''}`} key={r.id}>
           <button className="resource-main" onClick={() => { setSelected(r.id); setMessages([]); setTotal(0); }}>
-            <span className="resource-file"><LuFileJson size={20}/></span><span className="resource-meta"><strong>{r.filename}</strong><small>{sizeLabel(r.size_bytes)} · {r.status === 'indexing' ? 'Indexation en cours…' : r.status === 'failed' ? 'Échec de l’indexation' : r.message_count.toLocaleString('fr-FR') + ' messages'} · {new Date(r.imported_at).toLocaleDateString('fr-FR')}</small>{r.status === 'failed' && r.error && <small className="resource-error-detail">Détail : {r.error}</small>}</span>
+            <span className="resource-file"><LuFileJson size={20}/></span><span className="resource-meta"><strong>{r.filename}</strong><small>{sizeLabel(r.size_bytes)} · {new Date(r.imported_at).toLocaleDateString('fr-FR')} · {r.status === 'indexing' ? (r.processed_count || 0).toLocaleString('fr-FR') + ' messages traités' : r.status === 'failed' ? 'Échec de l’indexation' : r.message_count.toLocaleString('fr-FR') + ' messages'}</small>
+              <span className={`resource-status resource-status-${r.status}`}>{r.status === 'indexing' ? 'Indexation en cours' : r.status === 'failed' ? 'À vérifier' : 'Prête à explorer'}</span>
+              {r.status === 'indexing' && <span className="resource-index-progress"><span className="resource-index-progress-fill"/></span>}
+              {r.status === 'indexing' && <small className="resource-progress-phase">{r.progress_phase || 'Préparation du fichier'} · {Math.max(0, r.processed_count || 0).toLocaleString('fr-FR')} messages traités</small>}
+              {r.status === 'failed' && r.error && <small className="resource-error-detail">Détail : {r.error}</small>}
+            </span>
           </button>
           {r.status === 'failed' && <button className="icon-btn" onClick={() => reindex(r)} disabled={busy} aria-label="Relancer l’indexation" title="Relancer l’indexation"><LuRefreshCw size={17}/></button>}
           <button className="icon-btn resource-delete" onClick={() => remove(r)} aria-label="Supprimer la ressource"><LuTrash2 size={17}/></button>
         </div>)}</div>}
     </section>
-    {active?.status === 'indexing' && <div className="resource-notice">Indexation en cours sur le serveur. Tu peux revenir plus tard ; cette opération ne dépend plus de la page.</div>}
+    {active?.status === 'indexing' && <div className="resource-notice">Indexation en cours : {active.progress_phase || 'préparation'} · {(active.processed_count || 0).toLocaleString('fr-FR')} messages traités. Tu peux quitter cette page et revenir plus tard.</div>}
     {active?.status === 'ready' && <section className="panel resource-explorer">
       <div className="panel-head"><h2><LuMessageSquare size={18}/> Explorer les messages</h2><span className="panel-sub">{total.toLocaleString('fr-FR')} résultat(s)</span></div>
       <form className="resource-search" onSubmit={(e) => { e.preventDefault(); search(); }}>
