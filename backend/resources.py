@@ -48,7 +48,7 @@ async def recover_pending_resources() -> None:
 MAX_UPLOAD_BYTES = 250 * 1024 * 1024
 MAX_EXTRACTED_BYTES = 500 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
-UPLOAD_PART_BYTES = 4 * 1024 * 1024
+UPLOAD_PART_BYTES = 8 * 1024 * 1024
 
 
 def _paths(data_dir: Path, user_id: str, resource_id: str) -> tuple[Path, Path]:
@@ -691,7 +691,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                 continue
             if (meta.get("filename"), meta.get("size_bytes"), meta.get("last_modified")) == (filename, body.size_bytes, body.last_modified):
                 parts = sorted(int(p.stem) for p in (folder / "parts").glob("*.part") if p.stem.isdigit())
-                return {"upload_id": folder.name, "chunk_size": UPLOAD_PART_BYTES, "uploaded_chunks": parts, "resumed": True}
+                return {"upload_id": folder.name, "chunk_size": int(meta.get("chunk_size", 4 * 1024 * 1024)), "uploaded_chunks": parts, "resumed": True}
         upload_id = str(uuid.uuid4())
         root = user_root / upload_id
         (root / "parts").mkdir(parents=True, exist_ok=True)
@@ -711,7 +711,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                     meta = _read_upload_meta(folder)
                     parts = sorted(int(p.stem) for p in (folder / "parts").glob("*.part") if p.stem.isdigit())
                     result.append({"upload_id": folder.name, "filename": meta["filename"], "size_bytes": meta["size_bytes"],
-                                   "last_modified": meta.get("last_modified", 0), "chunk_size": UPLOAD_PART_BYTES, "uploaded_chunks": parts})
+                                   "last_modified": meta.get("last_modified", 0), "chunk_size": int(meta.get("chunk_size", 4 * 1024 * 1024)), "uploaded_chunks": parts})
                 except (HTTPException, KeyError):
                     continue
         return {"uploads": result}
@@ -721,10 +721,11 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         meta = _read_upload_meta(root)
         if index < 0:
             raise HTTPException(status_code=400, detail="Numéro de bloc invalide.")
-        total_chunks = (int(meta["size_bytes"]) + UPLOAD_PART_BYTES - 1) // UPLOAD_PART_BYTES
+        chunk_size = int(meta.get("chunk_size", 4 * 1024 * 1024))
+        total_chunks = (int(meta["size_bytes"]) + chunk_size - 1) // chunk_size
         if index >= total_chunks:
             raise HTTPException(status_code=416, detail="Bloc hors limites.")
-        expected = min(UPLOAD_PART_BYTES, int(meta["size_bytes"]) - index * UPLOAD_PART_BYTES)
+        expected = min(chunk_size, int(meta["size_bytes"]) - index * chunk_size)
         part_path = root / "parts" / f"{index}.part"
         temp_path = part_path.with_suffix(".tmp")
         written = 0
@@ -747,7 +748,8 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         root = _upload_root(user_id, upload_id)
         meta = _read_upload_meta(root)
         size = int(meta["size_bytes"])
-        count = (size + UPLOAD_PART_BYTES - 1) // UPLOAD_PART_BYTES
+        chunk_size = int(meta.get("chunk_size", 4 * 1024 * 1024))
+        count = (size + chunk_size - 1) // chunk_size
         parts = root / "parts"
         missing = [i for i in range(count) if not (parts / f"{i}.part").exists()]
         if missing:
