@@ -233,6 +233,30 @@ def _load_json_file(path: Path) -> Any:
         return json.load(handle)
 
 
+def _json_message_rows(path: Path, resource_id: str):
+    """Stream Telegram JSON one message at a time instead of loading huge exports into RAM."""
+    import ijson
+
+    prefix = None
+    chat_title = path.stem
+    with path.open("rb") as handle:
+        for item_prefix, event, value in ijson.parse(handle):
+            if item_prefix in {"name", "title", "chat.name"} and event in {"string", "number"}:
+                chat_title = str(value)
+            if item_prefix == "" and event == "start_array":
+                prefix = "item"
+                break
+            if item_prefix == "messages" and event == "start_array":
+                prefix = "messages.item"
+                break
+    if prefix is None:
+        raise ValueError("Format JSON Telegram non reconnu : tableau 'messages' absent.")
+    with path.open("rb") as handle:
+        for item in ijson.items(handle, prefix):
+            if isinstance(item, dict):
+                yield from _message_rows({"name": chat_title, "messages": [item]}, resource_id)
+
+
 
 class UploadInit(BaseModel):
     filename: str = Field(min_length=1, max_length=180)
@@ -366,8 +390,7 @@ def _zip_message_rows(path: Path, resource_id: str):
                 extracted.append(target)
 
             if json_entries:
-                payload = _load_json_file(extracted[0])
-                yield from _message_rows(payload, resource_id)
+                yield from _json_message_rows(extracted[0], resource_id)
             else:
                 for html_path in extracted:
                     yield from _html_message_rows(html_path, resource_id)
@@ -376,8 +399,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
     def _index_resource(user_id: str, resource_id: str, filename: str, size: int, root: Path, original: Path, suffix: str):
         try:
             if suffix == ".json":
-                payload = _load_json_file(original)
-                rows = _message_rows(payload, resource_id)
+                rows = _json_message_rows(original, resource_id)
             elif suffix in {".html", ".htm"}:
                 rows = _html_message_rows(original, resource_id)
             elif suffix == ".zip":
@@ -401,6 +423,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                     raise ValueError("Aucun message Telegram reconnu dans ce fichier. Vérifie qu’il s’agit d’un export HTML Telegram Desktop ou d’un export JSON.")
                 conn.execute("UPDATE resources SET message_count=?, status='ready', error=NULL WHERE id=?", (count, resource_id))
                 conn.commit()
+                logging.info("ORVYN resource indexing completed: resource=%s messages=%s", resource_id, count)
             finally:
                 conn.close()
             _sync_global_resource(data_dir, user_id, resource_id)
