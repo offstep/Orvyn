@@ -23,15 +23,30 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract uploaded beige frontend
+      # Cache the pristine extraction by ZIP content. This avoids decompressing the
+      # large frontend archive on every deployment while keeping patches out of cache.
+      - name: Restore extracted beige frontend cache
+        id: beige-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/orvyn-beige-base
+          key: orvyn-beige-${{ hashFiles('orvyn-beige.zip') }}
+
+      - name: Extract uploaded beige frontend (cache miss only)
+        if: steps.beige-cache.outputs.cache-hit != 'true'
         run: |
           test -f orvyn-beige.zip
+          mkdir -p "$RUNNER_TEMP/orvyn-beige-base"
+          unzip -q orvyn-beige.zip -d "$RUNNER_TEMP/orvyn-beige-base"
+
+      - name: Prepare working frontend
+        run: |
+          test -f "$RUNNER_TEMP/orvyn-beige-base/package.json"
+          test -f "$RUNNER_TEMP/orvyn-beige-base/index.html"
+          test -f "$RUNNER_TEMP/orvyn-beige-base/public/manifest.webmanifest"
+          test -f "$RUNNER_TEMP/orvyn-beige-base/public/sw.js"
           mkdir -p "$RUNNER_TEMP/orvyn-beige"
-          unzip -q orvyn-beige.zip -d "$RUNNER_TEMP/orvyn-beige"
-          test -f "$RUNNER_TEMP/orvyn-beige/package.json"
-          test -f "$RUNNER_TEMP/orvyn-beige/index.html"
-          test -f "$RUNNER_TEMP/orvyn-beige/public/manifest.webmanifest"
-          test -f "$RUNNER_TEMP/orvyn-beige/public/sw.js"
+          cp -a "$RUNNER_TEMP/orvyn-beige-base/." "$RUNNER_TEMP/orvyn-beige/"
 
       - name: Apply personal-account and messages frontend patch
         run: |
