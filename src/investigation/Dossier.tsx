@@ -22,7 +22,7 @@ const TABS = [
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
-export function Dossier({ accountId, onClose }: { accountId: string; onClose: () => void }) {
+export function Dossier({ accountId, onClose }: { accountId: string; onClose: () => void; inline?: boolean }) {
   return (
     <Modal onClose={onClose} variant="dossier" label="Dossier d'investigation">
       <DossierBody accountId={accountId} />
