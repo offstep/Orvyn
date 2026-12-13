@@ -103,28 +103,46 @@ export function ResourcesPage() {
         return bytesPerSecond > 0 ? (file.size - sent) / bytesPerSecond : null;
       };
       setUploadProgress({ sent: sentBytes, total: file.size, remainingSeconds: estimateRemaining(sentBytes) });
-      for (let index = 0; index < totalChunks; index++) {
-        if (completed.has(index)) continue;
+      const { data: authData, error: authError } = await supabase.auth.getSession();
+      if (authError || !authData.session?.access_token) throw new Error('Session ORVYN expirée. Reconnecte-toi.');
+      const accessToken = authData.session.access_token;
+      const inFlight = new Map<number, number>();
+      const updateProgress = () => {
+        const activeBytes = [...inFlight.values()].reduce((sum, value) => sum + value, 0);
+        const currentSent = Math.min(file.size, sentBytes + activeBytes);
+        setUploadProgress({ sent: currentSent, total: file.size, remainingSeconds: estimateRemaining(currentSent) });
+      };
+      let nextIndex = 0;
+      const sendChunk = (index: number) => new Promise<void>((resolve, reject) => {
         const chunk = file.slice(index * chunkSize, Math.min(file.size, (index + 1) * chunkSize));
-        await new Promise<void>((resolve, reject) => {
-          const xhr = new XMLHttpRequest();
-          xhr.open('PUT', API_URL + '/resources/uploads/' + activeSession.upload_id + '/chunks/' + index);
-          void supabase.auth.getSession().then(({ data, error }) => {
-            if (error || !data.session?.access_token) { reject(new Error('Session ORVYN expirée. Reconnecte-toi.')); return; }
-            xhr.setRequestHeader('Authorization', 'Bearer ' + data.session.access_token);
-            xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-            xhr.upload.onprogress = (progress) => { if (progress.lengthComputable) setUploadProgress({ sent: sentBytes + progress.loaded, total: file.size, remainingSeconds: estimateRemaining(sentBytes + progress.loaded) }); };
-            xhr.onerror = () => reject(new Error('Connexion interrompue. Les blocs déjà envoyés sont conservés ; sélectionne à nouveau le même fichier pour reprendre.'));
-            xhr.onload = () => {
-              if (xhr.status >= 200 && xhr.status < 300) resolve();
-              else { let message = 'Échec de l’envoi du bloc ' + (index + 1) + '.'; try { message = JSON.parse(xhr.responseText).detail || message; } catch {} reject(new Error(message)); }
-            };
-            xhr.send(chunk);
-          }).catch(reject);
-        });
-        completed.add(index); sentBytes += chunk.size;
-        setUploadProgress({ sent: sentBytes, total: file.size, remainingSeconds: estimateRemaining(sentBytes) });
-      }
+        const xhr = new XMLHttpRequest();
+        xhr.open('PUT', API_URL + '/resources/uploads/' + activeSession.upload_id + '/chunks/' + index);
+        xhr.setRequestHeader('Authorization', 'Bearer ' + accessToken);
+        xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+        xhr.upload.onprogress = (progress) => {
+          if (progress.lengthComputable) { inFlight.set(index, progress.loaded); updateProgress(); }
+        };
+        xhr.onerror = () => { inFlight.delete(index); reject(new Error('Connexion interrompue. Les blocs déjà envoyés sont conservés ; sélectionne à nouveau le même fichier pour reprendre.')); };
+        xhr.onload = () => {
+          inFlight.delete(index);
+          if (xhr.status >= 200 && xhr.status < 300) {
+            completed.add(index); sentBytes += chunk.size; updateProgress(); resolve();
+          } else {
+            let message = 'Échec de l’envoi du bloc ' + (index + 1) + '.';
+            try { message = JSON.parse(xhr.responseText).detail || message; } catch {}
+            reject(new Error(message));
+          }
+        };
+        xhr.send(chunk);
+      });
+      const worker = async () => {
+        while (nextIndex < totalChunks) {
+          const index = nextIndex++;
+          if (completed.has(index)) continue;
+          await sendChunk(index);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, totalChunks) }, () => worker()));
       const result = await request<{ id: string; filename: string; status: string }>('/resources/uploads/' + activeSession.upload_id + '/complete', { method: 'POST' });
       setUploadProgress({ sent: file.size, total: file.size, remainingSeconds: 0 });
       await refresh(); setSelected(result.id); setQuery(''); setAuthor(''); setMessages([]); setTotal(0);
