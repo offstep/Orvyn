@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import json
 import logging
 import html as html_lib
@@ -68,8 +69,14 @@ def _db(data_dir: Path, user_id: str) -> sqlite3.Connection:
         raise HTTPException(status_code=401, detail="Identifiant utilisateur invalide.") from None
     root = data_dir / "resources" / uid
     root.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(root / "index.sqlite3")
+    conn = sqlite3.connect(root / "index.sqlite3", timeout=30)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=30000")
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA temp_store=MEMORY")
+    conn.execute("PRAGMA cache_size=-32000")
+    conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("""CREATE TABLE IF NOT EXISTS resources (
         id TEXT PRIMARY KEY, filename TEXT NOT NULL, size_bytes INTEGER NOT NULL,
         message_count INTEGER NOT NULL DEFAULT 0, imported_at TEXT NOT NULL,
@@ -100,6 +107,11 @@ def _global_db(data_dir: Path) -> sqlite3.Connection:
     data_dir.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(data_dir / "global-index.sqlite3", timeout=30)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=30000")
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA temp_store=MEMORY")
+    conn.execute("PRAGMA cache_size=-64000")
     conn.execute("""CREATE TABLE IF NOT EXISTS global_resources (
         resource_id TEXT NOT NULL, owner_id TEXT NOT NULL, filename TEXT NOT NULL,
         size_bytes INTEGER NOT NULL, message_count INTEGER NOT NULL DEFAULT 0,
@@ -500,16 +512,21 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                          (count, count, resource_id))
             conn.commit()
             logging.info("ORVYN resource indexing completed: resource=%s messages=%s", resource_id, count)
-            _sync_global_resource(data_dir, user_id, resource_id)
-            conn.close()
+            # Secondary global publication must not invalidate a completed private import.
+            try:
+                _sync_global_resource(data_dir, user_id, resource_id)
+            except Exception:
+                logging.exception("Global index publication deferred after successful import: %s", resource_id)
             return
         except Exception as exc:
             logging.exception("Resource indexing failed: user=%s resource=%s filename=%s", user_id, resource_id, filename)
             try:
                 conn.execute("UPDATE resources SET status='failed', progress_phase='Échec', error=? WHERE id=?", (str(exc)[:500], resource_id))
                 conn.commit()
-            finally:
-                conn.close()
+            except Exception:
+                logging.exception("Could not persist ORVYN indexing failure: %s", resource_id)
+        finally:
+            conn.close()
 
     async def recover_interrupted_indexing():
         """Resume durable imports left in 'indexing' when a Railway process restarted."""
@@ -668,7 +685,51 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             raise HTTPException(status_code=400, detail="Identifiant d’envoi invalide.") from None
         return data_dir / "resource_uploads" / uid / upid
 
-    def _read_upload_meta(root: Path) -> dict[str, Any]:
+    def _cleanup_upload_sessions(user_root: Path, max_age_seconds: int = 7 * 24 * 60 * 60) -> None:
+    """Bound abandoned multipart storage without touching recent uploads."""
+    import time as _time
+    cutoff = _time.time() - max_age_seconds
+    try:
+        folders = list(user_root.iterdir())
+    except OSError:
+        return
+    for folder in folders:
+        if folder.is_dir():
+            try:
+                if folder.stat().st_mtime < cutoff:
+                    shutil.rmtree(folder, ignore_errors=True)
+            except OSError:
+                continue
+
+
+def _assemble_upload(parts: Path, destination: Path, size: int, count: int) -> None:
+    """Assemble chunks off the event loop and atomically publish the final file."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(destination.name + ".assembling-" + uuid.uuid4().hex)
+    written = 0
+    try:
+        with temporary.open("xb") as target:
+            for index in range(count):
+                with (parts / (str(index) + ".part")).open("rb") as source:
+                    while True:
+                        chunk = source.read(CHUNK_SIZE)
+                        if not chunk:
+                            break
+                        target.write(chunk)
+                        written += len(chunk)
+                        if written > size:
+                            raise ValueError("La taille reconstituée dépasse la taille annoncée.")
+            target.flush()
+            os.fsync(target.fileno())
+        if written != size:
+            raise ValueError("La taille reçue ne correspond pas au fichier envoyé.")
+        os.replace(temporary, destination)
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _read_upload_meta(root: Path) -> dict[str, Any]:
         try:
             return json.loads((root / "upload.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -682,12 +743,15 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         user_root = data_dir / "resource_uploads" / str(uuid.UUID(user_id))
         user_root.mkdir(parents=True, exist_ok=True)
         # Reuse a still-valid upload for the same exact file, enabling resume after reload.
+        _cleanup_upload_sessions(user_root)
         for folder in user_root.iterdir():
             if not folder.is_dir():
                 continue
             try:
                 meta = _read_upload_meta(folder)
             except HTTPException:
+                continue
+            if meta.get("completed_resource_id"):
                 continue
             if (meta.get("filename"), meta.get("size_bytes"), meta.get("last_modified")) == (filename, body.size_bytes, body.last_modified):
                 parts = sorted(int(p.stem) for p in (folder / "parts").glob("*.part") if p.stem.isdigit())
@@ -704,11 +768,14 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         user_root = data_dir / "resource_uploads" / str(uuid.UUID(user_id))
         result = []
         if user_root.exists():
+            _cleanup_upload_sessions(user_root)
             for folder in user_root.iterdir():
                 if not folder.is_dir():
                     continue
                 try:
                     meta = _read_upload_meta(folder)
+                    if meta.get("completed_resource_id"):
+                        continue
                     parts = sorted(int(p.stem) for p in (folder / "parts").glob("*.part") if p.stem.isdigit())
                     result.append({"upload_id": folder.name, "filename": meta["filename"], "size_bytes": meta["size_bytes"],
                                    "last_modified": meta.get("last_modified", 0), "chunk_size": int(meta.get("chunk_size", 4 * 1024 * 1024)), "uploaded_chunks": parts})
@@ -727,15 +794,18 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             raise HTTPException(status_code=416, detail="Bloc hors limites.")
         expected = min(chunk_size, int(meta["size_bytes"]) - index * chunk_size)
         part_path = root / "parts" / f"{index}.part"
-        temp_path = part_path.with_suffix(".tmp")
+        # Unique temporary paths prevent concurrent retries from truncating each other.
+        temp_path = part_path.with_name(part_path.name + "." + uuid.uuid4().hex + ".tmp")
         written = 0
         try:
-            with temp_path.open("wb") as target:
+            with temp_path.open("xb") as target:
                 async for data in request.stream():
                     written += len(data)
                     if written > expected:
                         raise HTTPException(status_code=413, detail="Bloc trop volumineux.")
                     target.write(data)
+                target.flush()
+                os.fsync(target.fileno())
             if written != expected:
                 raise HTTPException(status_code=400, detail="Bloc incomplet. Réessaie cet envoi.")
             os.replace(temp_path, part_path)
@@ -746,38 +816,48 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
 
     async def complete_upload(upload_id: str, background_tasks: BackgroundTasks, user_id: str = Depends(current_user)):
         root = _upload_root(user_id, upload_id)
-        meta = _read_upload_meta(root)
-        size = int(meta["size_bytes"])
-        chunk_size = int(meta.get("chunk_size", 4 * 1024 * 1024))
-        count = (size + chunk_size - 1) // chunk_size
-        parts = root / "parts"
-        missing = [i for i in range(count) if not (parts / f"{i}.part").exists()]
-        if missing:
-            raise HTTPException(status_code=409, detail={"message": "Certains blocs manquent.", "missing_chunks": missing[:100]})
-        resource_id = str(uuid.uuid4())
-        resource_root, original = _paths(data_dir, user_id, resource_id)
-        resource_root.mkdir(parents=True, exist_ok=True)
-        try:
-            with original.open("wb") as target:
-                for i in range(count):
-                    part = parts / f"{i}.part"
-                    with part.open("rb") as source:
-                        shutil.copyfileobj(source, target, CHUNK_SIZE)
-            if original.stat().st_size != size:
-                raise ValueError("La taille reçue ne correspond pas au fichier envoyé.")
-            conn = _db(data_dir, user_id)
+        lock_path = root / ".complete.lock"
+        if not root.is_dir():
+            raise HTTPException(status_code=404, detail="Envoi introuvable ou expiré.")
+        with lock_path.open("a+") as lock_handle:
             try:
-                conn.execute("INSERT INTO resources(id,filename,size_bytes,message_count,imported_at,status,error) VALUES(?,?,?,?,?,?,NULL)",
-                             (resource_id, meta["filename"], size, 0, datetime.now(timezone.utc).isoformat(), "indexing"))
-                conn.commit()
+                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise HTTPException(status_code=409, detail="Finalisation déjà en cours. Réessaie dans quelques secondes.") from None
+            meta = _read_upload_meta(root)
+            if meta.get("completed_resource_id"):
+                resource_id = str(meta["completed_resource_id"])
+                return {"id": resource_id, "filename": meta["filename"], "size_bytes": int(meta["size_bytes"]), "message_count": 0, "status": "indexing"}
+            size = int(meta["size_bytes"])
+            chunk_size = int(meta.get("chunk_size", UPLOAD_PART_BYTES))
+            count = (size + chunk_size - 1) // chunk_size
+            parts = root / "parts"
+            missing = [i for i in range(count) if not (parts / (str(i) + ".part")).is_file() or (parts / (str(i) + ".part")).stat().st_size != min(chunk_size, size - i * chunk_size)]
+            if missing:
+                raise HTTPException(status_code=409, detail={"message": "Certains blocs manquent ou sont incomplets.", "missing_chunks": missing[:100]})
+            resource_id = str(uuid.uuid4())
+            resource_root, original = _paths(data_dir, user_id, resource_id)
+            resource_root.mkdir(parents=True, exist_ok=True)
+            try:
+                await asyncio.to_thread(_assemble_upload, parts, original, size, count)
+                conn = _db(data_dir, user_id)
+                try:
+                    conn.execute("INSERT INTO resources(id,filename,size_bytes,message_count,imported_at,status,error) VALUES(?,?,?,?,?,?,NULL)",
+                                 (resource_id, meta["filename"], size, 0, datetime.now(timezone.utc).isoformat(), "indexing"))
+                    conn.commit()
+                finally:
+                    conn.close()
+                meta["completed_resource_id"] = resource_id
+                meta["completed_at"] = datetime.now(timezone.utc).isoformat()
+                temporary_meta = root / ("upload." + uuid.uuid4().hex + ".tmp")
+                temporary_meta.write_text(json.dumps(meta), encoding="utf-8")
+                os.replace(temporary_meta, root / "upload.json")
+                return {"id": resource_id, "filename": meta["filename"], "size_bytes": size, "message_count": 0, "status": "indexing"}
+            except Exception:
+                shutil.rmtree(resource_root, ignore_errors=True)
+                raise
             finally:
-                conn.close()
-            pass  # Dedicated worker claims this durable queue item.
-            shutil.rmtree(root, ignore_errors=True)
-            return {"id": resource_id, "filename": meta["filename"], "size_bytes": size, "message_count": 0, "status": "indexing"}
-        except Exception:
-            shutil.rmtree(resource_root, ignore_errors=True)
-            raise
+                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
 
     async def list_resources(user_id: str = Depends(current_user)):
         # Never launch a potentially large archive import inside the API process.
