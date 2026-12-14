@@ -42,7 +42,7 @@ def rest(method: str, table: str, *, params: dict[str, Any] | None = None,
     return response.json(), response.headers
 
 
-def storage_upload(path: str, data: bytes, content_type: str = "application/octet-stream") -> None:
+def storage_upload(path: str, data: bytes, content_type: str = "application/zip") -> None:
     url, _ = _config()
     safe_path = quote(path, safe="/")
     headers = _headers({"Content-Type": content_type, "x-upsert": "true", "cache-control": "3600"})
