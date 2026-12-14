@@ -700,7 +700,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                 return 1
         except Exception:
             logging.exception("ORVYN Supabase queue check failed")
-            return 1
+            return 0
         resources_root = data_dir / "resources"
         if not resources_root.exists():
             return 0
@@ -1140,6 +1140,10 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                     "message_count": 0, "status": "indexing"}
         except Exception:
             logging.exception("Supabase direct upload failed")
+            try:
+                await asyncio.to_thread(hybrid.storage_delete_prefix, prefix)
+            except Exception:
+                logging.exception("Could not clean up a failed Supabase direct upload: %s", resource_id)
             raise
         finally:
             await file.close()
@@ -1187,6 +1191,11 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             result.append({"upload_id": row["upload_id"], "filename": row["filename"],
                            "size_bytes": int(row["size_bytes"]), "last_modified": int(row.get("last_modified") or 0),
                            "chunk_size": int(row["chunk_size"]), "uploaded_chunks": uploaded})
+        # Keep already-started legacy Railway upload sessions resumable after rollout.
+        legacy_root = data_dir / "resource_uploads" / owner
+        if legacy_root.exists():
+            legacy = await list_uploads(user_id)
+            result.extend(legacy.get("uploads", []))
         return {"uploads": result}
 
     async def hybrid_put_upload_chunk(upload_id: str, index: int, request: Request,
@@ -1196,7 +1205,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             "select": "*", "upload_id": f"eq.{upload_id}", "owner_id": f"eq.{owner}", "limit": "1",
         })
         if not rows:
-            raise HTTPException(status_code=404, detail="Envoi introuvable ou expiré.")
+            return await put_upload_chunk(upload_id, index, request, user_id)
         row = rows[0]
         chunk_size = int(row["chunk_size"])
         size = int(row["size_bytes"])
@@ -1221,7 +1230,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             "select": "*", "upload_id": f"eq.{upload_id}", "owner_id": f"eq.{owner}", "limit": "1",
         })
         if not rows:
-            raise HTTPException(status_code=404, detail="Envoi introuvable ou expiré.")
+            return await complete_upload(upload_id, BackgroundTasks(), user_id)
         meta = rows[0]
         if meta.get("completed_resource_id"):
             rid = str(meta["completed_resource_id"])
