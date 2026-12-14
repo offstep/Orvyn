@@ -1132,12 +1132,12 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             hybrid.rest("POST", "orvyn_resources", json={
                 "resource_id": resource_id, "owner_id": str(uuid.UUID(user_id)),
                 "filename": filename, "size_bytes": size, "message_count": 0,
-                "imported_at": datetime.now(timezone.utc).isoformat(), "status": "queued",
+                "imported_at": datetime.now(timezone.utc).isoformat(), "status": "indexing",
                 "storage_backend": "supabase", "storage_path": prefix,
                 "processed_count": 0, "progress_phase": "En attente du worker",
             }, prefer="return=minimal")
             return {"id": resource_id, "filename": filename, "size_bytes": size,
-                    "message_count": 0, "status": "queued"}
+                    "message_count": 0, "status": "indexing"}
         except Exception:
             logging.exception("Supabase direct upload failed")
             raise
@@ -1226,7 +1226,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         if meta.get("completed_resource_id"):
             rid = str(meta["completed_resource_id"])
             return {"id": rid, "filename": meta["filename"], "size_bytes": int(meta["size_bytes"]),
-                    "message_count": 0, "status": "queued"}
+                    "message_count": 0, "status": "indexing"}
         size, chunk_size = int(meta["size_bytes"]), int(meta["chunk_size"])
         count = (size + chunk_size - 1) // chunk_size
         files = await asyncio.to_thread(hybrid.storage_list, meta["storage_path"] + "/parts")
@@ -1248,7 +1248,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         hybrid.rest("POST", "orvyn_resources", json={
             "resource_id": resource_id, "owner_id": owner, "filename": meta["filename"],
             "size_bytes": size, "message_count": 0,
-            "imported_at": datetime.now(timezone.utc).isoformat(), "status": "queued",
+            "imported_at": datetime.now(timezone.utc).isoformat(), "status": "indexing",
             "storage_backend": "supabase", "storage_path": prefix,
             "processed_count": 0, "progress_phase": "En attente du worker",
         }, prefer="resolution=merge-duplicates,return=minimal")
@@ -1256,7 +1256,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                     params={"upload_id": f"eq.{upload_id}", "owner_id": f"eq.{owner}"},
                     json={"completed_resource_id": resource_id}, prefer="return=minimal")
         return {"id": resource_id, "filename": meta["filename"], "size_bytes": size,
-                "message_count": 0, "status": "queued"}
+                "message_count": 0, "status": "indexing"}
 
     async def hybrid_list_resources(user_id: str = Depends(current_user)):
         owner = str(uuid.UUID(user_id))
@@ -1368,9 +1368,9 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         })
         if rows:
             hybrid.rest("DELETE", "orvyn_messages", params={"owner_id": f"eq.{owner}", "resource_id": f"eq.{resource_id}"})
-            _supabase_resource_patch(owner, resource_id, {"status": "queued", "message_count": 0,
+            _supabase_resource_patch(owner, resource_id, {"status": "indexing", "message_count": 0,
                 "processed_count": 0, "progress_phase": "En attente du worker", "error": None})
-            return {"id": resource_id, "status": "queued"}
+            return {"id": resource_id, "status": "indexing"}
         return await reindex_resource(resource_id, BackgroundTasks(), user_id)
 
     async def hybrid_delete_resource(resource_id: str, user_id: str = Depends(current_user)):
