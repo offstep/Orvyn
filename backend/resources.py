@@ -20,6 +20,11 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
+try:
+    from . import hybrid_storage as hybrid
+except ImportError:
+    import hybrid_storage as hybrid
+
 router = APIRouter(prefix="/resources", tags=["resources"])
 _RECOVERY_CALLBACK = None
 _WORKER_CALLBACK = None
@@ -461,6 +466,97 @@ def _zip_message_rows(path: Path, resource_id: str):
                     for message_id, author, date, body, chat in parser.rows:
                         yield (resource_id, message_id, None, author, date, body, chat, None)
 
+
+def _supabase_resource_patch(owner_id: str, resource_id: str, values: dict[str, Any]) -> None:
+    hybrid.rest("PATCH", "orvyn_resources",
+                params={"owner_id": f"eq.{owner_id}", "resource_id": f"eq.{resource_id}"},
+                json=values, prefer="return=minimal")
+
+
+def _index_supabase_resource(resource: dict[str, Any]) -> None:
+    """Index a Supabase-backed archive using only ephemeral /tmp storage."""
+    owner_id = str(resource["owner_id"])
+    resource_id = str(resource["resource_id"])
+    prefix = str(resource["storage_path"]).rstrip("/")
+    filename = str(resource["filename"])
+    suffix = Path(filename).suffix.lower()
+    temporary_path = None
+    try:
+        _supabase_resource_patch(owner_id, resource_id,
+                                 {"status": "indexing", "progress_phase": "Téléchargement temporaire depuis Supabase", "error": None})
+        parts = hybrid.storage_list(prefix + "/parts")
+        indexed_parts = []
+        for item in parts:
+            name = str(item.get("name") or "")
+            leaf = name.rsplit("/", 1)[-1]
+            if leaf.endswith(".part") and leaf[:-5].isdigit():
+                indexed_parts.append((int(leaf[:-5]), item))
+        indexed_parts.sort(key=lambda pair: pair[0])
+        if not indexed_parts:
+            raise ValueError("Aucun bloc de fichier trouvé dans Supabase Storage.")
+        handle = tempfile.NamedTemporaryFile(prefix="orvyn-", suffix=suffix, delete=False)
+        temporary_path = Path(handle.name)
+        written = 0
+        with handle:
+            for expected_index, (part_index, _item) in enumerate(indexed_parts):
+                if part_index != expected_index:
+                    raise ValueError("Un ou plusieurs blocs de l’archive sont manquants.")
+                data = hybrid.storage_download(f"{prefix}/parts/{part_index}.part")
+                handle.write(data)
+                written += len(data)
+        if written != int(resource["size_bytes"]):
+            raise ValueError("La taille reconstituée ne correspond pas à la taille annoncée.")
+        if suffix == ".zip":
+            rows = _zip_message_rows(temporary_path, resource_id)
+        elif suffix == ".json":
+            rows = _json_message_rows(temporary_path, resource_id)
+        elif suffix in {".html", ".htm"}:
+            rows = _html_message_rows(temporary_path, resource_id)
+        else:
+            raise ValueError("Format non pris en charge. Importe un export Telegram ZIP, JSON ou HTML.")
+        _supabase_resource_patch(owner_id, resource_id, {"progress_phase": "Indexation des messages"})
+        batch = []
+        count = 0
+        for row in rows:
+            batch.append({
+                "owner_id": owner_id,
+                "resource_id": resource_id,
+                "message_id": row[1],
+                "author_id": row[2],
+                "author": row[3],
+                "message_date": row[4],
+                "text_content": row[5] or "",
+                "chat": row[6],
+                "reply_to": row[7],
+            })
+            if len(batch) >= 400:
+                hybrid.rest("POST", "orvyn_messages", json=batch, prefer="return=minimal")
+                count += len(batch)
+                batch.clear()
+                _supabase_resource_patch(owner_id, resource_id,
+                                         {"processed_count": count, "message_count": count})
+        if batch:
+            hybrid.rest("POST", "orvyn_messages", json=batch, prefer="return=minimal")
+            count += len(batch)
+        if count == 0:
+            raise ValueError("Aucun message Telegram reconnu dans ce fichier.")
+        _supabase_resource_patch(owner_id, resource_id, {
+            "message_count": count, "processed_count": count, "status": "ready",
+            "progress_phase": "Terminé", "error": None,
+        })
+        logging.info("ORVYN Supabase resource indexing completed: resource=%s messages=%s", resource_id, count)
+    except Exception as exc:
+        logging.exception("Supabase resource indexing failed: owner=%s resource=%s", owner_id, resource_id)
+        try:
+            _supabase_resource_patch(owner_id, resource_id,
+                                     {"status": "failed", "progress_phase": "Échec", "error": str(exc)[:500]})
+        except Exception:
+            logging.exception("Could not persist Supabase indexing failure: %s", resource_id)
+    finally:
+        if temporary_path:
+            temporary_path.unlink(missing_ok=True)
+
+
 def build_router(current_user, data_dir: Path) -> APIRouter:
     def _index_resource(user_id: str, resource_id: str, filename: str, size: int, root: Path, original: Path, suffix: str):
         conn = _db(data_dir, user_id)
@@ -582,7 +678,23 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             logging.info("ORVYN startup recovery queued %s interrupted resource(s)", resumed)
 
     async def process_queued_resources() -> int:
-        """Claim and process one queued/interrupted archive at a time."""
+        """Process Supabase-backed imports first, then legacy Railway imports."""
+        try:
+            remote_rows, _ = hybrid.rest(
+                "GET", "orvyn_resources",
+                params={"select": "resource_id,owner_id,filename,size_bytes,status,storage_path,storage_backend",
+                        "storage_backend": "eq.supabase", "status": "in.(queued,indexing)",
+                        "order": "imported_at.asc", "limit": "1"},
+            )
+            if remote_rows:
+                item = remote_rows[0]
+                _supabase_resource_patch(str(item["owner_id"]), str(item["resource_id"]),
+                                         {"status": "indexing", "progress_phase": "Worker Supabase : préparation"})
+                await asyncio.to_thread(_index_supabase_resource, item)
+                return 1
+        except Exception:
+            logging.exception("ORVYN Supabase queue check failed")
+            return 1
         resources_root = data_dir / "resources"
         if not resources_root.exists():
             return 0
@@ -988,14 +1100,294 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         shutil.rmtree(root, ignore_errors=True)
         return {"deleted": True}
 
-    router.add_api_route("", upload, methods=["POST"], status_code=201)
-    router.add_api_route("/uploads", init_upload, methods=["POST"], status_code=201)
-    router.add_api_route("/uploads", list_uploads, methods=["GET"])
-    router.add_api_route("/uploads/{upload_id}/chunks/{index}", put_upload_chunk, methods=["PUT"])
-    router.add_api_route("/uploads/{upload_id}/complete", complete_upload, methods=["POST"])
-    router.add_api_route("", list_resources, methods=["GET"])
-    router.add_api_route("/search/global", search_global_messages, methods=["GET"])
-    router.add_api_route("/{resource_id}/messages", search_messages, methods=["GET"])
-    router.add_api_route("/{resource_id}/reindex", reindex_resource, methods=["POST"])
-    router.add_api_route("/{resource_id}", delete_resource, methods=["DELETE"])
+
+    # New resources and resumable upload sessions live entirely in Supabase.
+    async def hybrid_upload(file: UploadFile = File(...), user_id: str = Depends(current_user)):
+        filename = Path(file.filename or "export.json").name[:180]
+        suffix = Path(filename).suffix.lower()
+        if suffix not in {".json", ".html", ".htm", ".zip"}:
+            raise HTTPException(status_code=415, detail="Importe un export Telegram ZIP, JSON ou HTML.")
+        resource_id = str(uuid.uuid4())
+        prefix = f"resources/{str(uuid.UUID(user_id))}/{resource_id}"
+        size = 0
+        index = 0
+        try:
+            while True:
+                data = await file.read(UPLOAD_PART_BYTES)
+                if not data:
+                    break
+                size += len(data)
+                if size > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="Fichier trop volumineux (limite : 250 Mo).")
+                await asyncio.to_thread(hybrid.storage_upload, f"{prefix}/parts/{index}.part", data)
+                index += 1
+            if not size:
+                raise HTTPException(status_code=400, detail="Fichier vide.")
+            hybrid.rest("POST", "orvyn_resources", json={
+                "resource_id": resource_id, "owner_id": str(uuid.UUID(user_id)),
+                "filename": filename, "size_bytes": size, "message_count": 0,
+                "imported_at": datetime.now(timezone.utc).isoformat(), "status": "queued",
+                "storage_backend": "supabase", "storage_path": prefix,
+                "processed_count": 0, "progress_phase": "En attente du worker",
+            }, prefer="return=minimal")
+            return {"id": resource_id, "filename": filename, "size_bytes": size,
+                    "message_count": 0, "status": "queued"}
+        except Exception:
+            logging.exception("Supabase direct upload failed")
+            raise
+        finally:
+            await file.close()
+
+    async def hybrid_init_upload(body: UploadInit, user_id: str = Depends(current_user)):
+        filename = Path(body.filename).name[:180]
+        suffix = Path(filename).suffix.lower()
+        if suffix not in {".json", ".html", ".htm", ".zip"}:
+            raise HTTPException(status_code=415, detail="Importe un export Telegram ZIP, JSON ou HTML.")
+        owner = str(uuid.UUID(user_id))
+        rows, _ = hybrid.rest("GET", "orvyn_uploads", params={
+            "select": "*", "owner_id": f"eq.{owner}", "completed_resource_id": "is.null",
+            "order": "uploaded_at.desc", "limit": "100",
+        })
+        for row in rows:
+            if (row["filename"], int(row["size_bytes"]), int(row.get("last_modified") or 0)) == (filename, body.size_bytes, body.last_modified):
+                files = await asyncio.to_thread(hybrid.storage_list, row["storage_path"] + "/parts")
+                uploaded = sorted(int(str(x.get("name", "")).rsplit("/", 1)[-1][:-5])
+                                  for x in files if str(x.get("name", "")).rsplit("/", 1)[-1].endswith(".part")
+                                  and str(x.get("name", "")).rsplit("/", 1)[-1][:-5].isdigit())
+                return {"upload_id": row["upload_id"], "chunk_size": int(row["chunk_size"]),
+                        "uploaded_chunks": uploaded, "resumed": True}
+        upload_id = str(uuid.uuid4())
+        prefix = f"uploads/{owner}/{upload_id}"
+        hybrid.rest("POST", "orvyn_uploads", json={
+            "upload_id": upload_id, "owner_id": owner, "filename": filename,
+            "size_bytes": body.size_bytes, "last_modified": body.last_modified,
+            "chunk_size": UPLOAD_PART_BYTES, "storage_path": prefix,
+        }, prefer="return=minimal")
+        return {"upload_id": upload_id, "chunk_size": UPLOAD_PART_BYTES,
+                "uploaded_chunks": [], "resumed": False}
+
+    async def hybrid_list_uploads(user_id: str = Depends(current_user)):
+        owner = str(uuid.UUID(user_id))
+        rows, _ = hybrid.rest("GET", "orvyn_uploads", params={
+            "select": "*", "owner_id": f"eq.{owner}", "completed_resource_id": "is.null",
+            "order": "uploaded_at.desc", "limit": "100",
+        })
+        result = []
+        for row in rows:
+            files = await asyncio.to_thread(hybrid.storage_list, row["storage_path"] + "/parts")
+            uploaded = sorted(int(str(x.get("name", "")).rsplit("/", 1)[-1][:-5])
+                              for x in files if str(x.get("name", "")).rsplit("/", 1)[-1].endswith(".part")
+                              and str(x.get("name", "")).rsplit("/", 1)[-1][:-5].isdigit())
+            result.append({"upload_id": row["upload_id"], "filename": row["filename"],
+                           "size_bytes": int(row["size_bytes"]), "last_modified": int(row.get("last_modified") or 0),
+                           "chunk_size": int(row["chunk_size"]), "uploaded_chunks": uploaded})
+        return {"uploads": result}
+
+    async def hybrid_put_upload_chunk(upload_id: str, index: int, request: Request,
+                                      user_id: str = Depends(current_user)):
+        owner = str(uuid.UUID(user_id))
+        rows, _ = hybrid.rest("GET", "orvyn_uploads", params={
+            "select": "*", "upload_id": f"eq.{upload_id}", "owner_id": f"eq.{owner}", "limit": "1",
+        })
+        if not rows:
+            raise HTTPException(status_code=404, detail="Envoi introuvable ou expiré.")
+        row = rows[0]
+        chunk_size = int(row["chunk_size"])
+        size = int(row["size_bytes"])
+        count = (size + chunk_size - 1) // chunk_size
+        if index < 0 or index >= count:
+            raise HTTPException(status_code=416, detail="Bloc hors limites.")
+        expected = min(chunk_size, size - index * chunk_size)
+        data = bytearray()
+        async for part in request.stream():
+            data.extend(part)
+            if len(data) > expected:
+                raise HTTPException(status_code=413, detail="Bloc trop volumineux.")
+        if len(data) != expected:
+            raise HTTPException(status_code=400, detail="Bloc incomplet. Réessaie cet envoi.")
+        await asyncio.to_thread(hybrid.storage_upload,
+                                f"{row['storage_path']}/parts/{index}.part", bytes(data))
+        return {"received": True, "index": index, "bytes": len(data)}
+
+    async def hybrid_complete_upload(upload_id: str, user_id: str = Depends(current_user)):
+        owner = str(uuid.UUID(user_id))
+        rows, _ = hybrid.rest("GET", "orvyn_uploads", params={
+            "select": "*", "upload_id": f"eq.{upload_id}", "owner_id": f"eq.{owner}", "limit": "1",
+        })
+        if not rows:
+            raise HTTPException(status_code=404, detail="Envoi introuvable ou expiré.")
+        meta = rows[0]
+        if meta.get("completed_resource_id"):
+            rid = str(meta["completed_resource_id"])
+            return {"id": rid, "filename": meta["filename"], "size_bytes": int(meta["size_bytes"]),
+                    "message_count": 0, "status": "queued"}
+        size, chunk_size = int(meta["size_bytes"]), int(meta["chunk_size"])
+        count = (size + chunk_size - 1) // chunk_size
+        files = await asyncio.to_thread(hybrid.storage_list, meta["storage_path"] + "/parts")
+        by_index = {}
+        for item in files:
+            leaf = str(item.get("name", "")).rsplit("/", 1)[-1]
+            if leaf.endswith(".part") and leaf[:-5].isdigit():
+                by_index[int(leaf[:-5])] = item
+        missing = [i for i in range(count) if i not in by_index]
+        if missing:
+            raise HTTPException(status_code=409, detail={"message": "Certains blocs manquent.", "missing_chunks": missing[:100]})
+        for i in range(count):
+            meta_size = (by_index[i].get("metadata") or {}).get("size")
+            expected = min(chunk_size, size - i * chunk_size)
+            if meta_size is not None and int(meta_size) != expected:
+                raise HTTPException(status_code=409, detail={"message": "Un bloc est incomplet.", "missing_chunks": [i]})
+        resource_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "orvyn-upload:" + owner + ":" + upload_id))
+        prefix = str(meta["storage_path"])
+        hybrid.rest("POST", "orvyn_resources", json={
+            "resource_id": resource_id, "owner_id": owner, "filename": meta["filename"],
+            "size_bytes": size, "message_count": 0,
+            "imported_at": datetime.now(timezone.utc).isoformat(), "status": "queued",
+            "storage_backend": "supabase", "storage_path": prefix,
+            "processed_count": 0, "progress_phase": "En attente du worker",
+        }, prefer="resolution=merge-duplicates,return=minimal")
+        hybrid.rest("PATCH", "orvyn_uploads",
+                    params={"upload_id": f"eq.{upload_id}", "owner_id": f"eq.{owner}"},
+                    json={"completed_resource_id": resource_id}, prefer="return=minimal")
+        return {"id": resource_id, "filename": meta["filename"], "size_bytes": size,
+                "message_count": 0, "status": "queued"}
+
+    async def hybrid_list_resources(user_id: str = Depends(current_user)):
+        owner = str(uuid.UUID(user_id))
+        remote, _ = hybrid.rest("GET", "orvyn_resources", params={
+            "select": "*", "owner_id": f"eq.{owner}", "storage_backend": "eq.supabase",
+            "order": "imported_at.desc", "limit": "1000",
+        })
+        legacy = []
+        legacy_db = data_dir / "resources" / owner / "index.sqlite3"
+        if legacy_db.is_file():
+            conn = _db(data_dir, owner)
+            try:
+                legacy = [dict(row) for row in conn.execute("SELECT * FROM resources ORDER BY imported_at DESC").fetchall()]
+            finally:
+                conn.close()
+        normalized = [{"id": x["resource_id"], "filename": x["filename"], "size_bytes": x["size_bytes"],
+                       "message_count": x["message_count"], "imported_at": x["imported_at"],
+                       "status": x["status"], "error": x.get("error"), "processed_count": x.get("processed_count", 0),
+                       "progress_phase": x.get("progress_phase")} for x in remote]
+        return {"resources": sorted(legacy + normalized, key=lambda x: x.get("imported_at") or "", reverse=True)}
+
+    async def hybrid_search_messages(resource_id: str, q: str = Query(default="", max_length=200),
+                                     author: str = Query(default="", max_length=100),
+                                     limit: int = Query(default=50, ge=1, le=100),
+                                     offset: int = Query(default=0, ge=0),
+                                     user_id: str = Depends(current_user)):
+        owner = str(uuid.UUID(user_id))
+        legacy_db = data_dir / "resources" / owner / "index.sqlite3"
+        if legacy_db.is_file():
+            conn = _db(data_dir, owner)
+            try:
+                if conn.execute("SELECT 1 FROM resources WHERE id=?", (resource_id,)).fetchone():
+                    clauses, params = ["resource_id=?"], [resource_id]
+                    if q.strip():
+                        clauses.append("text LIKE ?")
+                        params.append("%" + q.strip().replace("%", "\\%").replace("_", "\\_") + "%")
+                    if author.strip():
+                        clauses.append("(author LIKE ? OR author_id=?)")
+                        params.extend(["%" + author.strip() + "%", author.strip()])
+                    where = " AND ".join(clauses)
+                    total = conn.execute(f"SELECT COUNT(*) FROM messages WHERE {where}", params).fetchone()[0]
+                    rows = conn.execute(f"SELECT message_id,author_id,author,date,text,chat,reply_to FROM messages WHERE {where} ORDER BY date DESC LIMIT ? OFFSET ?",
+                                         [*params, limit, offset]).fetchall()
+                    return {"total": total, "messages": [dict(row) for row in rows]}
+            finally:
+                conn.close()
+        params = {"select": "message_id,author_id,author,message_date,text_content,chat,reply_to",
+                  "owner_id": f"eq.{owner}", "resource_id": f"eq.{resource_id}",
+                  "order": "message_date.desc", "limit": str(limit), "offset": str(offset)}
+        if q.strip():
+            params["text_content"] = f"ilike.*{q.strip()}*"
+        if author.strip():
+            params["author"] = f"ilike.*{author.strip()}*"
+        rows, headers = hybrid.rest("GET", "orvyn_messages", params=params, prefer="count=exact")
+        total = int(headers.get("content-range", "*/0").split("/")[-1] or 0)
+        return {"total": total, "messages": [{"message_id": x.get("message_id"), "author_id": x.get("author_id"),
+                "author": x.get("author"), "date": x.get("message_date"), "text": x.get("text_content") or "",
+                "chat": x.get("chat"), "reply_to": x.get("reply_to")} for x in rows]}
+
+    async def hybrid_search_global_messages(q: str = Query(default="", max_length=200),
+                                            author: str = Query(default="", max_length=100),
+                                            chat: str = Query(default="", max_length=160),
+                                            limit: int = Query(default=50, ge=1, le=100),
+                                            offset: int = Query(default=0, ge=0),
+                                            user_id: str = Depends(current_user)):
+        params = {"select": "owner_id,resource_id,message_id,author_id,author,message_date,text_content,chat,reply_to",
+                  "order": "message_date.desc", "limit": str(limit), "offset": str(offset)}
+        if q.strip():
+            params["or"] = f"(text_content.ilike.*{q.strip()}*,author.ilike.*{q.strip()}*,chat.ilike.*{q.strip()}*)"
+        if author.strip():
+            params["author"] = f"ilike.*{author.strip()}*"
+        if chat.strip():
+            params["chat"] = f"ilike.*{chat.strip()}*"
+        remote, headers = hybrid.rest("GET", "orvyn_messages", params=params, prefer="count=exact")
+        total = int(headers.get("content-range", "*/0").split("/")[-1] or 0)
+        messages = [{"owner_id": x["owner_id"], "resource_id": x["resource_id"],
+                     "message_id": x.get("message_id"), "author_id": x.get("author_id"),
+                     "author": x.get("author"), "date": x.get("message_date"),
+                     "text": x.get("text_content") or "", "chat": x.get("chat"), "reply_to": x.get("reply_to")}
+                    for x in remote]
+        legacy_path = data_dir / "global-index.sqlite3"
+        if legacy_path.is_file():
+            old = _global_db(data_dir)
+            try:
+                clauses, values = ["1=1"], []
+                if q.strip():
+                    clauses.append("instr(lower(text),lower(?))>0"); values.append(q.strip())
+                if author.strip():
+                    clauses.append("(author LIKE ? OR author_id=?)"); values.extend(["%" + author.strip() + "%", author.strip()])
+                if chat.strip():
+                    clauses.append("chat LIKE ?"); values.append("%" + chat.strip() + "%")
+                where = " AND ".join(clauses)
+                old_total = old.execute("SELECT COUNT(*) FROM global_messages WHERE " + where, values).fetchone()[0]
+                old_rows = old.execute("SELECT owner_id,resource_id,message_id,author_id,author,date,text,chat,reply_to FROM global_messages WHERE " + where + " ORDER BY date DESC LIMIT ? OFFSET ?",
+                                       [*values, limit, offset]).fetchall()
+                messages.extend([dict(x) for x in old_rows])
+                total += old_total
+            finally:
+                old.close()
+        messages.sort(key=lambda x: str(x.get("date") or ""), reverse=True)
+        return {"scope": "shared_all_archives", "total": total, "limit": limit,
+                "offset": offset, "messages": messages[:limit]}
+
+    async def hybrid_reindex_resource(resource_id: str, user_id: str = Depends(current_user)):
+        owner = str(uuid.UUID(user_id))
+        rows, _ = hybrid.rest("GET", "orvyn_resources", params={
+            "select": "*", "owner_id": f"eq.{owner}", "resource_id": f"eq.{resource_id}",
+            "storage_backend": "eq.supabase", "limit": "1",
+        })
+        if rows:
+            hybrid.rest("DELETE", "orvyn_messages", params={"owner_id": f"eq.{owner}", "resource_id": f"eq.{resource_id}"})
+            _supabase_resource_patch(owner, resource_id, {"status": "queued", "message_count": 0,
+                "processed_count": 0, "progress_phase": "En attente du worker", "error": None})
+            return {"id": resource_id, "status": "queued"}
+        return await reindex_resource(resource_id, BackgroundTasks(), user_id)
+
+    async def hybrid_delete_resource(resource_id: str, user_id: str = Depends(current_user)):
+        owner = str(uuid.UUID(user_id))
+        rows, _ = hybrid.rest("GET", "orvyn_resources", params={
+            "select": "storage_path", "owner_id": f"eq.{owner}", "resource_id": f"eq.{resource_id}",
+            "storage_backend": "eq.supabase", "limit": "1",
+        })
+        if rows:
+            hybrid.storage_delete_prefix(str(rows[0]["storage_path"]))
+            hybrid.rest("DELETE", "orvyn_resources", params={"owner_id": f"eq.{owner}", "resource_id": f"eq.{resource_id}"})
+            hybrid.rest("DELETE", "orvyn_uploads", params={"owner_id": f"eq.{owner}", "completed_resource_id": f"eq.{resource_id}"})
+            return {"deleted": True}
+        return await delete_resource(resource_id, user_id)
+
+    router.add_api_route("", hybrid_upload, methods=["POST"], status_code=201)
+    router.add_api_route("/uploads", hybrid_init_upload, methods=["POST"], status_code=201)
+    router.add_api_route("/uploads", hybrid_list_uploads, methods=["GET"])
+    router.add_api_route("/uploads/{upload_id}/chunks/{index}", hybrid_put_upload_chunk, methods=["PUT"])
+    router.add_api_route("/uploads/{upload_id}/complete", hybrid_complete_upload, methods=["POST"])
+    router.add_api_route("", hybrid_list_resources, methods=["GET"])
+    router.add_api_route("/search/global", hybrid_search_global_messages, methods=["GET"])
+    router.add_api_route("/{resource_id}/messages", hybrid_search_messages, methods=["GET"])
+    router.add_api_route("/{resource_id}/reindex", hybrid_reindex_resource, methods=["POST"])
+    router.add_api_route("/{resource_id}", hybrid_delete_resource, methods=["DELETE"])
     return router
