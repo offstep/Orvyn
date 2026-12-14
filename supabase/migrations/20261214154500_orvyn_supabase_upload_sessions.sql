@@ -1,14 +1,3 @@
-create sequence if not exists public.orvyn_messages_id_seq;
-
-alter table public.orvyn_messages
-  alter column id set default nextval('public.orvyn_messages_id_seq');
-
-select setval(
-  'public.orvyn_messages_id_seq',
-  coalesce((select max(id) from public.orvyn_messages), 0) + 1,
-  false
-);
-
 create table if not exists public.orvyn_uploads (
   upload_id uuid primary key,
   owner_id uuid not null,
