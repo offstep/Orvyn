@@ -1332,9 +1332,9 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                                             offset: int = Query(default=0, ge=0),
                                             user_id: str = Depends(current_user)):
         params = {"select": "owner_id,resource_id,message_id,author_id,author,message_date,text_content,chat,reply_to",
-                  "order": "message_date.desc", "limit": str(limit), "offset": str(offset)}
+                  "order": "message_date.desc", "limit": str(min(1000, limit + offset)), "offset": "0"}
         if q.strip():
-            params["or"] = f"(text_content.ilike.*{q.strip()}*,author.ilike.*{q.strip()}*,chat.ilike.*{q.strip()}*)"
+            params["text_content"] = f"ilike.*{q.strip()}*"
         if author.strip():
             params["author"] = f"ilike.*{author.strip()}*"
         if chat.strip():
@@ -1360,14 +1360,14 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                 where = " AND ".join(clauses)
                 old_total = old.execute("SELECT COUNT(*) FROM global_messages WHERE " + where, values).fetchone()[0]
                 old_rows = old.execute("SELECT owner_id,resource_id,message_id,author_id,author,date,text,chat,reply_to FROM global_messages WHERE " + where + " ORDER BY date DESC LIMIT ? OFFSET ?",
-                                       [*values, limit, offset]).fetchall()
+                                       [*values, min(1000, limit + offset), 0]).fetchall()
                 messages.extend([dict(x) for x in old_rows])
                 total += old_total
             finally:
                 old.close()
         messages.sort(key=lambda x: str(x.get("date") or ""), reverse=True)
         return {"scope": "shared_all_archives", "total": total, "limit": limit,
-                "offset": offset, "messages": messages[:limit]}
+                "offset": offset, "messages": messages[offset:offset + limit]}
 
     async def hybrid_reindex_resource(resource_id: str, user_id: str = Depends(current_user)):
         owner = str(uuid.UUID(user_id))
