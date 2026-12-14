@@ -482,8 +482,14 @@ def _index_supabase_resource(resource: dict[str, Any]) -> None:
     suffix = Path(filename).suffix.lower()
     temporary_path = None
     try:
-        _supabase_resource_patch(owner_id, resource_id,
-                                 {"status": "indexing", "progress_phase": "Téléchargement temporaire depuis Supabase", "error": None})
+        # A worker restart restarts the remote import from zero; delete partial batches first
+        # so retries never duplicate messages.
+        hybrid.rest("DELETE", "orvyn_messages",
+                    params={"owner_id": f"eq.{owner_id}", "resource_id": f"eq.{resource_id}"})
+        _supabase_resource_patch(owner_id, resource_id, {
+            "status": "indexing", "processed_count": 0, "message_count": 0,
+            "progress_phase": "Téléchargement temporaire depuis Supabase", "error": None,
+        })
         parts = hybrid.storage_list(prefix + "/parts")
         indexed_parts = []
         for item in parts:
