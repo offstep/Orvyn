@@ -87,8 +87,8 @@ def storage_list(prefix: str) -> list[dict[str, Any]]:
 
 
 def storage_delete_prefix(prefix: str) -> None:
-    objects = storage_list(prefix)
-    names = [f"{prefix.rstrip('/')}/{item['name']}" if item.get("name") else prefix
+    objects = storage_list(prefix.rstrip("/") + "/parts")
+    names = [f"{prefix.rstrip('/')}/parts/{item['name']}" if item.get("name") else prefix
              for item in objects]
     if not names:
         return
