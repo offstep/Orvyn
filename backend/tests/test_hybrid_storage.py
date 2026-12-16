@@ -44,3 +44,32 @@ def test_neon_storage_list_exposes_s3_object_size(monkeypatch):
     objects = hybrid_storage.storage_list("uploads/a/parts")
 
     assert objects == [{"name": "uploads/a/parts/0.part", "size": 8192, "last_modified": None, "etag": None}]
+
+
+def test_delete_prefix_refuses_empty_prefix(monkeypatch):
+    monkeypatch.setattr(hybrid_storage, "_s3_config", lambda: ("https://storage.example", "eu-central-1", "bucket", "key", "secret"))
+    monkeypatch.setattr(hybrid_storage, "_s3_client", lambda: Mock())
+
+    try:
+        hybrid_storage.storage_delete_prefix("/")
+    except ValueError as error:
+        assert "empty" in str(error)
+    else:
+        raise AssertionError("empty prefix deletion was not refused")
+
+
+def test_delete_prefix_surfaces_partial_s3_failures(monkeypatch):
+    paginator = Mock()
+    paginator.paginate.return_value = [{"Contents": [{"Key": "resources/a/part.zip"}]}]
+    client = Mock()
+    client.get_paginator.return_value = paginator
+    client.delete_objects.return_value = {"Errors": [{"Key": "resources/a/part.zip", "Code": "AccessDenied"}]}
+    monkeypatch.setattr(hybrid_storage, "_s3_config", lambda: ("https://storage.example", "eu-central-1", "bucket", "key", "secret"))
+    monkeypatch.setattr(hybrid_storage, "_s3_client", lambda: client)
+
+    try:
+        hybrid_storage.storage_delete_prefix("resources/a")
+    except RuntimeError as error:
+        assert "could not delete" in str(error)
+    else:
+        raise AssertionError("partial object deletion failure was ignored")
