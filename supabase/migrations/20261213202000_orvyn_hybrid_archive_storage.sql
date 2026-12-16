@@ -1,5 +1,5 @@
 -- ORVYN hybrid archive storage.
--- Existing resources remain on Railway by default; only new imports opt into Supabase.
+-- Existing resources remain on Railway by default; only new imports opt into Neon Object Storage.
 alter table public.orvyn_resources
   add column if not exists storage_backend text not null default 'railway',
   add column if not exists storage_path text,
