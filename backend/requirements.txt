@@ -8,3 +8,4 @@ qrcode[pil]>=8,<9
 python-multipart>=0.0.20,<1
 ijson>=3.3,<4
 mcp>=1.26,<2
+boto3>=1.35,<2
