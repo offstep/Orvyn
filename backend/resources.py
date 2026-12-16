@@ -473,8 +473,8 @@ def _supabase_resource_patch(owner_id: str, resource_id: str, values: dict[str, 
                 json=values, prefer="return=minimal")
 
 
-def _index_supabase_resource(resource: dict[str, Any]) -> None:
-    """Index a Supabase-backed archive using only ephemeral /tmp storage."""
+def _index_neon_resource(resource: dict[str, Any]) -> None:
+    """Index a Neon-backed archive using only ephemeral /tmp storage."""
     owner_id = str(resource["owner_id"])
     resource_id = str(resource["resource_id"])
     prefix = str(resource["storage_path"]).rstrip("/")
@@ -550,7 +550,7 @@ def _index_supabase_resource(resource: dict[str, Any]) -> None:
             "message_count": count, "processed_count": count, "status": "ready",
             "progress_phase": "Terminé", "error": None,
         })
-        logging.info("ORVYN Supabase resource indexing completed: resource=%s messages=%s", resource_id, count)
+        logging.info("ORVYN Neon resource indexing completed: resource=%s messages=%s", resource_id, count)
     except Exception as exc:
         logging.exception("Supabase resource indexing failed: owner=%s resource=%s", owner_id, resource_id)
         try:
@@ -689,17 +689,17 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             remote_rows, _ = hybrid.rest(
                 "GET", "orvyn_resources",
                 params={"select": "resource_id,owner_id,filename,size_bytes,status,storage_path,storage_backend",
-                        "storage_backend": "eq.supabase", "status": "in.(queued,indexing)",
+                        "storage_backend": "eq.neon", "status": "in.(queued,indexing)",
                         "order": "imported_at.asc", "limit": "1"},
             )
             if remote_rows:
                 item = remote_rows[0]
                 _supabase_resource_patch(str(item["owner_id"]), str(item["resource_id"]),
-                                         {"status": "indexing", "progress_phase": "Worker Supabase : préparation"})
-                await asyncio.to_thread(_index_supabase_resource, item)
+                                         {"status": "indexing", "progress_phase": "Worker Neon : préparation"})
+                await asyncio.to_thread(_index_neon_resource, item)
                 return 1
         except Exception:
-            logging.exception("ORVYN Supabase queue check failed")
+            logging.exception("ORVYN Neon queue check failed")
             return 0
         resources_root = data_dir / "resources"
         if not resources_root.exists():
@@ -1133,7 +1133,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
                 "resource_id": resource_id, "owner_id": str(uuid.UUID(user_id)),
                 "filename": filename, "size_bytes": size, "message_count": 0,
                 "imported_at": datetime.now(timezone.utc).isoformat(), "status": "indexing",
-                "storage_backend": "supabase", "storage_path": prefix,
+                "storage_backend": "neon", "storage_path": prefix,
                 "processed_count": 0, "progress_phase": "En attente du worker",
             }, prefer="return=minimal")
             return {"id": resource_id, "filename": filename, "size_bytes": size,
@@ -1258,7 +1258,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             "resource_id": resource_id, "owner_id": owner, "filename": meta["filename"],
             "size_bytes": size, "message_count": 0,
             "imported_at": datetime.now(timezone.utc).isoformat(), "status": "indexing",
-            "storage_backend": "supabase", "storage_path": prefix,
+            "storage_backend": "neon", "storage_path": prefix,
             "processed_count": 0, "progress_phase": "En attente du worker",
         }, prefer="resolution=merge-duplicates,return=minimal")
         hybrid.rest("PATCH", "orvyn_uploads",
@@ -1270,7 +1270,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
     async def hybrid_list_resources(user_id: str = Depends(current_user)):
         owner = str(uuid.UUID(user_id))
         remote, _ = hybrid.rest("GET", "orvyn_resources", params={
-            "select": "*", "owner_id": f"eq.{owner}", "storage_backend": "eq.supabase",
+            "select": "*", "owner_id": f"eq.{owner}", "storage_backend": "eq.neon",
             "order": "imported_at.desc", "limit": "1000",
         })
         legacy = []
@@ -1373,7 +1373,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         owner = str(uuid.UUID(user_id))
         rows, _ = hybrid.rest("GET", "orvyn_resources", params={
             "select": "*", "owner_id": f"eq.{owner}", "resource_id": f"eq.{resource_id}",
-            "storage_backend": "eq.supabase", "limit": "1",
+            "storage_backend": "eq.neon", "limit": "1",
         })
         if rows:
             hybrid.rest("DELETE", "orvyn_messages", params={"owner_id": f"eq.{owner}", "resource_id": f"eq.{resource_id}"})
@@ -1386,7 +1386,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         owner = str(uuid.UUID(user_id))
         rows, _ = hybrid.rest("GET", "orvyn_resources", params={
             "select": "storage_path", "owner_id": f"eq.{owner}", "resource_id": f"eq.{resource_id}",
-            "storage_backend": "eq.supabase", "limit": "1",
+            "storage_backend": "eq.neon", "limit": "1",
         })
         if rows:
             hybrid.storage_delete_prefix(str(rows[0]["storage_path"]))
