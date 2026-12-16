@@ -1,26 +1,27 @@
-"""Server-only Supabase REST and Storage helpers for ORVYN's hybrid archive store."""
+"""Server-only Supabase metadata and Neon S3 archive storage helpers for ORVYN."""
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 from typing import Any
-from urllib.parse import quote
 
+import boto3
 import httpx
+from botocore.config import Config
 
-BUCKET = "orvyn-archives"
 TIMEOUT = httpx.Timeout(120.0, connect=20.0)
 
 
-def _config() -> tuple[str, str]:
+def _supabase_config() -> tuple[str, str]:
     url = os.environ.get("SUPABASE_URL", "").rstrip("/")
     key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not url or not key:
-        raise RuntimeError("Supabase hybrid storage is not configured.")
+        raise RuntimeError("Supabase metadata database is not configured.")
     return url, key
 
 
 def _headers(extra: dict[str, str] | None = None) -> dict[str, str]:
-    _, key = _config()
+    _, key = _supabase_config()
     result = {"apikey": key, "Authorization": f"Bearer {key}"}
     if extra:
         result.update(extra)
@@ -29,7 +30,8 @@ def _headers(extra: dict[str, str] | None = None) -> dict[str, str]:
 
 def rest(method: str, table: str, *, params: dict[str, Any] | None = None,
          json: Any = None, prefer: str | None = None) -> tuple[Any, httpx.Headers]:
-    url, _ = _config()
+    """Keep metadata and searchable message rows in the existing Supabase Postgres."""
+    url, _ = _supabase_config()
     headers = _headers({"Content-Type": "application/json"})
     if prefer:
         headers["Prefer"] = prefer
@@ -42,61 +44,84 @@ def rest(method: str, table: str, *, params: dict[str, Any] | None = None,
     return response.json(), response.headers
 
 
-def storage_upload(path: str, data: bytes, content_type: str = "application/zip") -> None:
-    url, _ = _config()
-    safe_path = quote(path, safe="/")
-    headers = _headers({"Content-Type": content_type, "x-upsert": "true", "cache-control": "3600"})
-    response = httpx.post(f"{url}/storage/v1/object/{BUCKET}/{safe_path}",
-                          content=data, headers=headers, timeout=TIMEOUT)
-    if response.is_error:
-        raise RuntimeError(f"Supabase Storage upload failed ({response.status_code}): {response.text[:500]}")
+def _s3_config() -> tuple[str, str, str, str, str]:
+    endpoint = os.environ.get("NEON_S3_ENDPOINT", "").strip().rstrip("/")
+    region = os.environ.get("NEON_S3_REGION", "").strip()
+    bucket = os.environ.get("NEON_S3_BUCKET", "").strip()
+    access_key = os.environ.get("NEON_S3_ACCESS_KEY_ID", "").strip()
+    secret_key = os.environ.get("NEON_S3_SECRET_ACCESS_KEY", "").strip()
+    if not all((endpoint, region, bucket, access_key, secret_key)):
+        raise RuntimeError("Neon Object Storage is not configured.")
+    return endpoint, region, bucket, access_key, secret_key
+
+
+@lru_cache(maxsize=1)
+def _s3_client():
+    endpoint, region, _bucket, access_key, secret_key = _s3_config()
+    return boto3.client(
+        "s3",
+        endpoint_url=endpoint,
+        region_name=region,
+        aws_access_key_id=access_key,
+        aws_secret_access_key=secret_key,
+        config=Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path"},
+            connect_timeout=20,
+            read_timeout=120,
+            retries={"max_attempts": 4, "mode": "standard"},
+        ),
+    )
+
+
+def storage_upload(path: str, data: bytes, content_type: str = "application/octet-stream") -> None:
+    """Store one immutable upload part in Neon Object Storage."""
+    _endpoint, _region, bucket, _access, _secret = _s3_config()
+    _s3_client().put_object(
+        Bucket=bucket,
+        Key=path.lstrip("/"),
+        Body=data,
+        ContentType=content_type,
+        CacheControl="no-store",
+    )
 
 
 def storage_download(path: str) -> bytes:
-    url, _ = _config()
-    safe_path = quote(path, safe="/")
-    response = httpx.get(f"{url}/storage/v1/object/{BUCKET}/{safe_path}",
-                         headers=_headers(), timeout=TIMEOUT)
-    if response.is_error:
-        raise RuntimeError(f"Supabase Storage download failed ({response.status_code}): {response.text[:500]}")
-    return response.content
+    _endpoint, _region, bucket, _access, _secret = _s3_config()
+    response = _s3_client().get_object(Bucket=bucket, Key=path.lstrip("/"))
+    return response["Body"].read()
 
 
 def storage_list(prefix: str) -> list[dict[str, Any]]:
-    url, _ = _config()
-    headers = _headers({"Content-Type": "application/json"})
+    """Return objects with full keys; callers can safely extract the final path segment."""
+    _endpoint, _region, bucket, _access, _secret = _s3_config()
+    paginator = _s3_client().get_paginator("list_objects_v2")
     result: list[dict[str, Any]] = []
-    offset = 0
-    while True:
-        response = httpx.post(
-            f"{url}/storage/v1/object/list/{BUCKET}",
-            json={"prefix": prefix, "limit": 1000, "offset": offset,
-                  "sortBy": {"column": "name", "order": "asc"}},
-            headers=headers, timeout=TIMEOUT,
-        )
-        if response.is_error:
-            raise RuntimeError(f"Supabase Storage listing failed ({response.status_code}): {response.text[:500]}")
-        page = response.json()
-        if not isinstance(page, list) or not page:
-            break
-        result.extend(page)
-        if len(page) < 1000:
-            break
-        offset += len(page)
+    for page in paginator.paginate(Bucket=bucket, Prefix=prefix.lstrip("/")):
+        for item in page.get("Contents", []):
+            result.append({
+                "name": item["Key"],
+                "size": item.get("Size"),
+                "last_modified": item.get("LastModified"),
+                "etag": item.get("ETag"),
+            })
     return result
 
 
 def storage_delete_prefix(prefix: str) -> None:
-    objects = storage_list(prefix.rstrip("/") + "/parts")
-    names = [f"{prefix.rstrip('/')}/parts/{item['name']}" if item.get("name") else prefix
-             for item in objects]
-    if not names:
-        return
-    url, _ = _config()
-    response = httpx.request(
-        "DELETE", f"{url}/storage/v1/object/{BUCKET}",
-        json={"prefixes": names}, headers=_headers({"Content-Type": "application/json"}),
-        timeout=TIMEOUT,
-    )
-    if response.is_error:
-        raise RuntimeError(f"Supabase Storage deletion failed ({response.status_code}): {response.text[:500]}")
+    """Delete every object under a prefix, batching S3 DeleteObjects requests."""
+    _endpoint, _region, bucket, _access, _secret = _s3_config()
+    client = _s3_client()
+    normalized = prefix.lstrip("/")
+    if normalized and not normalized.endswith("/"):
+        normalized += "/"
+    paginator = client.get_paginator("list_objects_v2")
+    batch: list[dict[str, str]] = []
+    for page in paginator.paginate(Bucket=bucket, Prefix=normalized):
+        for item in page.get("Contents", []):
+            batch.append({"Key": item["Key"]})
+            if len(batch) == 1000:
+                client.delete_objects(Bucket=bucket, Delete={"Objects": batch, "Quiet": True})
+                batch = []
+    if batch:
+        client.delete_objects(Bucket=bucket, Delete={"Objects": batch, "Quiet": True})
