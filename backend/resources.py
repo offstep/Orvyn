@@ -696,7 +696,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             logging.info("ORVYN startup recovery queued %s interrupted resource(s)", resumed)
 
     async def process_queued_resources() -> int:
-        """Process Supabase-backed imports first, then legacy Railway imports."""
+        """Process Neon-backed imports first, then legacy Railway imports."""
         try:
             remote_rows, _ = hybrid.rest(
                 "GET", "orvyn_resources",
