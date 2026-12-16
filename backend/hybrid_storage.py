@@ -70,6 +70,10 @@ def _s3_client():
             connect_timeout=20,
             read_timeout=120,
             retries={"max_attempts": 4, "mode": "standard"},
+            # Neon is S3-compatible, not AWS S3. Avoid optional SDK checksum
+            # headers that some compatible endpoints do not implement.
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
         ),
     )
 
