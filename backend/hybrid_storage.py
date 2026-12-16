@@ -108,12 +108,23 @@ def storage_list(prefix: str) -> list[dict[str, Any]]:
     return result
 
 
+def _delete_objects_batch(client: Any, bucket: str, objects: list[dict[str, str]]) -> None:
+    if not objects:
+        return
+    result = client.delete_objects(Bucket=bucket, Delete={"Objects": objects, "Quiet": True})
+    errors = result.get("Errors", [])
+    if errors:
+        raise RuntimeError(f"Neon Object Storage could not delete {len(errors)} object(s): {errors[:3]}")
+
+
 def storage_delete_prefix(prefix: str) -> None:
-    """Delete every object under a prefix, batching S3 DeleteObjects requests."""
+    """Delete every object under a non-empty prefix, checking partial S3 failures."""
     _endpoint, _region, bucket, _access, _secret = _s3_config()
     client = _s3_client()
     normalized = prefix.lstrip("/")
-    if normalized and not normalized.endswith("/"):
+    if not normalized:
+        raise ValueError("Refusing to delete an empty Neon Object Storage prefix.")
+    if not normalized.endswith("/"):
         normalized += "/"
     paginator = client.get_paginator("list_objects_v2")
     batch: list[dict[str, str]] = []
@@ -121,7 +132,6 @@ def storage_delete_prefix(prefix: str) -> None:
         for item in page.get("Contents", []):
             batch.append({"Key": item["Key"]})
             if len(batch) == 1000:
-                client.delete_objects(Bucket=bucket, Delete={"Objects": batch, "Quiet": True})
+                _delete_objects_batch(client, bucket, batch)
                 batch = []
-    if batch:
-        client.delete_objects(Bucket=bucket, Delete={"Objects": batch, "Quiet": True})
+    _delete_objects_batch(client, bucket, batch)
