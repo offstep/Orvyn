@@ -67,6 +67,18 @@ def _paths(data_dir: Path, user_id: str, resource_id: str) -> tuple[Path, Path]:
     return root, root / "original"
 
 
+def _legacy_db_readonly(data_dir: Path, user_id: str) -> sqlite3.Connection:
+    """Read an existing Railway index without creating WAL files or changing its schema."""
+    uid = str(uuid.UUID(user_id))
+    path = data_dir / "resources" / uid / "index.sqlite3"
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA query_only=ON")
+    return conn
+
+
 def _db(data_dir: Path, user_id: str) -> sqlite3.Connection:
     try:
         uid = str(uuid.UUID(user_id))
@@ -488,7 +500,7 @@ def _index_neon_resource(resource: dict[str, Any]) -> None:
                     params={"owner_id": f"eq.{owner_id}", "resource_id": f"eq.{resource_id}"})
         _supabase_resource_patch(owner_id, resource_id, {
             "status": "indexing", "processed_count": 0, "message_count": 0,
-            "progress_phase": "Téléchargement temporaire depuis Supabase", "error": None,
+            "progress_phase": "Téléchargement temporaire depuis Neon", "error": None,
         })
         parts = hybrid.storage_list(prefix + "/parts")
         indexed_parts = []
@@ -499,7 +511,7 @@ def _index_neon_resource(resource: dict[str, Any]) -> None:
                 indexed_parts.append((int(leaf[:-5]), item))
         indexed_parts.sort(key=lambda pair: pair[0])
         if not indexed_parts:
-            raise ValueError("Aucun bloc de fichier trouvé dans Supabase Storage.")
+            raise ValueError("Aucun bloc de fichier trouvé dans Neon Object Storage.")
         handle = tempfile.NamedTemporaryFile(prefix="orvyn-", suffix=suffix, delete=False)
         temporary_path = Path(handle.name)
         written = 0
@@ -552,12 +564,12 @@ def _index_neon_resource(resource: dict[str, Any]) -> None:
         })
         logging.info("ORVYN Neon resource indexing completed: resource=%s messages=%s", resource_id, count)
     except Exception as exc:
-        logging.exception("Supabase resource indexing failed: owner=%s resource=%s", owner_id, resource_id)
+        logging.exception("Neon resource indexing failed: owner=%s resource=%s", owner_id, resource_id)
         try:
             _supabase_resource_patch(owner_id, resource_id,
                                      {"status": "failed", "progress_phase": "Échec", "error": str(exc)[:500]})
         except Exception:
-            logging.exception("Could not persist Supabase indexing failure: %s", resource_id)
+            logging.exception("Could not persist Neon indexing failure: %s", resource_id)
     finally:
         if temporary_path:
             temporary_path.unlink(missing_ok=True)
@@ -1139,11 +1151,11 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
             return {"id": resource_id, "filename": filename, "size_bytes": size,
                     "message_count": 0, "status": "indexing"}
         except Exception:
-            logging.exception("Supabase direct upload failed")
+            logging.exception("Neon direct upload failed")
             try:
                 await asyncio.to_thread(hybrid.storage_delete_prefix, prefix)
             except Exception:
-                logging.exception("Could not clean up a failed Supabase direct upload: %s", resource_id)
+                logging.exception("Could not clean up a failed Neon direct upload: %s", resource_id)
             raise
         finally:
             await file.close()
@@ -1248,7 +1260,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         if missing:
             raise HTTPException(status_code=409, detail={"message": "Certains blocs manquent.", "missing_chunks": missing[:100]})
         for i in range(count):
-            meta_size = (by_index[i].get("metadata") or {}).get("size")
+            meta_size = by_index[i].get("size")
             expected = min(chunk_size, size - i * chunk_size)
             if meta_size is not None and int(meta_size) != expected:
                 raise HTTPException(status_code=409, detail={"message": "Un bloc est incomplet.", "missing_chunks": [i]})
@@ -1276,7 +1288,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         legacy = []
         legacy_db = data_dir / "resources" / owner / "index.sqlite3"
         if legacy_db.is_file():
-            conn = _db(data_dir, owner)
+            conn = _legacy_db_readonly(data_dir, owner)
             try:
                 legacy = [dict(row) for row in conn.execute("SELECT * FROM resources ORDER BY imported_at DESC").fetchall()]
             finally:
@@ -1295,7 +1307,7 @@ def build_router(current_user, data_dir: Path) -> APIRouter:
         owner = str(uuid.UUID(user_id))
         legacy_db = data_dir / "resources" / owner / "index.sqlite3"
         if legacy_db.is_file():
-            conn = _db(data_dir, owner)
+            conn = _legacy_db_readonly(data_dir, owner)
             try:
                 if conn.execute("SELECT 1 FROM resources WHERE id=?", (resource_id,)).fetchone():
                     clauses, params = ["resource_id=?"], [resource_id]
