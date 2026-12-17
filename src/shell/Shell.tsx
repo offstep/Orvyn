@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { LuBell, LuChevronRight, LuMenu, LuX, LuPlug, LuCircleCheck, LuCircleAlert } from 'react-icons/lu';
+import { LuBell, LuChevronRight, LuMenu, LuX, LuPlug, LuCircleCheck, LuCircleAlert, LuSettings } from 'react-icons/lu';
 import { Logo } from '../components/Brand';
 import { Avatar, cx } from '../components/ui';
 import { MOBILE_TABS, ROUTES, type RouteDef, type RouteId } from './routes';
@@ -61,7 +61,7 @@ export function Sidebar({ route, onGo, onTelegram }: { route: RouteId; onGo: (id
   );
 }
 
-export function Topbar({ title, onMenu, onBell, unread, onTelegram }: { title: string; onMenu: () => void; onBell: () => void; unread: number; onTelegram: () => void }) {
+export function Topbar({ title, onMenu, onBell, unread, onTelegram, onSettings }: { title: string; onMenu: () => void; onBell: () => void; unread: number; onTelegram: () => void; onSettings: () => void }) {
   return (
     <header className="topbar"><div className="topbar-glow" aria-hidden="true" />
       <button className="icon-btn menu-btn" onClick={onMenu} aria-label="Ouvrir le menu"><LuMenu size={21} /></button>
@@ -69,6 +69,7 @@ export function Topbar({ title, onMenu, onBell, unread, onTelegram }: { title: s
       <div className="topbar-heading"><span className="topbar-kicker">ESPACE DE TRAVAIL</span><h1 className="topbar-title">{title}</h1></div>
       <div className="topbar-actions">
         <TelegramPill onClick={onTelegram} />
+        <button className="icon-btn settings-shortcut" onClick={onSettings} aria-label="Ouvrir les paramètres" title="Paramètres"><LuSettings size={19} /></button>
         <button className="icon-btn" onClick={onBell} aria-label="Alertes">
           <LuBell size={19} />{unread > 0 && <span className="dot-badge" />}
         </button>
