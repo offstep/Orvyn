@@ -61,6 +61,10 @@ jobs:
           cp src/investigation/Dossier.tsx "$RUNNER_TEMP/orvyn-beige/src/investigation/Dossier.tsx"
           cp src/investigation/MessagesTab.tsx "$RUNNER_TEMP/orvyn-beige/src/investigation/MessagesTab.tsx"
           cp src/investigation/HistoryTab.tsx "$RUNNER_TEMP/orvyn-beige/src/investigation/HistoryTab.tsx"
+          # Apply the maintained ORVYN shell and Sonary-inspired glass visual system.
+          cp src/App.tsx "$RUNNER_TEMP/orvyn-beige/src/App.tsx"
+          cp src/shell/Shell.tsx "$RUNNER_TEMP/orvyn-beige/src/shell/Shell.tsx"
+          cp src/styles.css "$RUNNER_TEMP/orvyn-beige/src/styles.css"
           python3 -m py_compile "$RUNNER_TEMP/orvyn-beige/backend/main.py"
 
       - name: Setup Node.js
