@@ -7,6 +7,9 @@ from typing import Any
 
 import boto3
 import httpx
+import psycopg
+from psycopg import sql
+from psycopg.rows import dict_row
 from botocore.config import Config
 
 TIMEOUT = httpx.Timeout(120.0, connect=20.0)
