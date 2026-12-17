@@ -1254,3 +1254,135 @@ body { min-height:100dvh; background:radial-gradient(ellipse at 50% -20%, color-
   .page { animation:none; }
   .btn,.round-btn,.icon-btn,.side-item,.mnav-item,.sheet-item,.panel,.card,.section { transition:none!important; }
 }
+
+
+/* ───── ORVYN × SONARY : verre dépoli, profondeur et fond minéral ───── */
+:root {
+  --bg: #24494b;
+  --bg-2: #1b3b3d;
+  --panel: rgba(17, 49, 50, .56);
+  --panel-2: rgba(255, 255, 255, .10);
+  --panel-3: rgba(255, 255, 255, .16);
+  --line: rgba(255, 255, 255, .19);
+  --line-2: rgba(255, 255, 255, .31);
+  --text: #f5fbf9;
+  --text-2: #d0e2dd;
+  --text-3: #a5c0b9;
+  --accent: #d5eee7;
+  --accent-2: #f0fbf7;
+  --accent-3: #527c75;
+  --accent-soft: rgba(221, 244, 237, .14);
+  --green: #a8e4cf;
+  --shadow: 0 1px 0 rgba(255,255,255,.12) inset, 0 14px 32px rgba(3,22,23,.28);
+  --shadow-lg: 0 30px 90px rgba(2,18,19,.58);
+}
+html, body {
+  background: linear-gradient(170deg,#6b8785 0%,#24494b 48%,#647f7d 100%) fixed;
+  background-color: #24494b;
+}
+.workspace {
+  background:
+    radial-gradient(52% 34% at 88% 0%, rgba(205,239,228,.13), transparent 72%),
+    radial-gradient(40% 35% at 4% 90%, rgba(130,181,166,.14), transparent 72%),
+    linear-gradient(170deg,#6b8785 0%,#24494b 48%,#647f7d 100%);
+}
+.sidebar {
+  background: linear-gradient(155deg,rgba(10,39,40,.68),rgba(12,43,44,.48));
+  border-right: 1px solid rgba(255,255,255,.15);
+}
+.sidebar-orbit {
+  border-color: rgba(225,246,239,.18);
+  box-shadow: 0 0 0 28px rgba(225,246,239,.035),0 0 0 58px rgba(225,246,239,.025);
+}
+.topbar {
+  background: linear-gradient(110deg,rgba(18,54,55,.76),rgba(24,65,65,.58));
+  border-bottom-color: rgba(255,255,255,.18);
+  box-shadow: 0 10px 26px rgba(3,22,23,.12);
+}
+.topbar-glow {
+  background: rgba(202,239,228,.18);
+  filter: blur(52px);
+}
+.panel, .card, .modal, .sheet, .overview-stat, .overview-shortcut, .group-card, .resource-row, .sheet-item, .side-user {
+  background: linear-gradient(135deg,rgba(255,255,255,.17),rgba(255,255,255,.065));
+  border: 1px solid rgba(255,255,255,.23);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.20), 0 14px 28px rgba(2,22,23,.24);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
+}
+.panel.accent {
+  background: radial-gradient(120% 140% at 0% 0%,rgba(228,248,241,.18),transparent 58%),linear-gradient(135deg,rgba(255,255,255,.17),rgba(255,255,255,.065));
+  border-color: rgba(232,250,244,.32);
+}
+.overview-hero {
+  background:
+    radial-gradient(80% 120% at 88% 0%,rgba(226,248,240,.18),transparent 60%),
+    linear-gradient(135deg,rgba(12,47,48,.78),rgba(42,91,86,.48));
+  border: 1px solid rgba(255,255,255,.24);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.18),0 22px 46px rgba(2,22,23,.28);
+}
+.overview-stat, .overview-shortcut {
+  border-color: rgba(255,255,255,.22);
+  background: linear-gradient(145deg,rgba(255,255,255,.18),rgba(255,255,255,.07));
+}
+.overview-stat-icon, .shortcut-icon {
+  color: #f0fbf7;
+  background: linear-gradient(145deg,rgba(235,250,245,.24),rgba(201,232,222,.09));
+  border-color: rgba(255,255,255,.22);
+}
+.overview-stat-label { color: #d8eae4; }
+.overview-stat small { color: #b4d0c7; }
+.overview-shortcut:hover, .group-card:hover, .resource-row:hover {
+  border-color: rgba(238,255,248,.42);
+  background: linear-gradient(145deg,rgba(255,255,255,.22),rgba(255,255,255,.10));
+}
+.side-item.active, .sheet-item.active, .resource-row.active {
+  color: #fff;
+  background: linear-gradient(135deg,rgba(237,252,246,.23),rgba(219,243,234,.10));
+  border-color: rgba(245,255,251,.35);
+}
+.side-item:not(.active):hover { background: rgba(255,255,255,.10); }
+.btn.primary {
+  color: #153b39;
+  background: linear-gradient(180deg,#f1fbf7,#b8d9ce);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.75),0 6px 0 #547e75,0 12px 22px rgba(0,0,0,.24);
+}
+.btn.primary:hover:not(:disabled) { background: linear-gradient(180deg,#fff,#cce7dd); }
+.btn.ghost, .btn.secondary, .round-btn, .icon-btn {
+  background: linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.06));
+  border-color: rgba(255,255,255,.22);
+}
+.input-wrap, select, textarea, .search-box {
+  background: rgba(7,31,32,.35);
+  border-color: rgba(255,255,255,.22);
+}
+.tg-pill { border-color: rgba(255,255,255,.24); }
+.mobile-capsule {
+  background: linear-gradient(180deg,rgba(225,246,239,.22),rgba(10,43,44,.82));
+  border-color: rgba(255,255,255,.30);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
+}
+.sheet-root, .modal-root {
+  background: rgba(4,25,26,.62);
+  -webkit-backdrop-filter: blur(12px) saturate(120%);
+  backdrop-filter: blur(12px) saturate(120%);
+}
+.settings-shortcut {
+  color: #f0fbf7;
+  border-color: rgba(239,255,248,.34);
+  background: linear-gradient(145deg,rgba(255,255,255,.22),rgba(255,255,255,.08));
+}
+.settings-shortcut:hover { transform: rotate(12deg); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .panel, .card, .modal, .sheet, .overview-stat, .overview-shortcut, .group-card, .resource-row, .sheet-item, .side-user {
+    background: rgba(19,58,58,.94);
+  }
+}
+@media (max-width:760px) {
+  .topbar { background: rgba(20,61,61,.84); }
+  .overview-stat { min-height: 108px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-shortcut:hover { transform: none; }
+}
