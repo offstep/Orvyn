@@ -250,6 +250,58 @@ def _plain_text(value: Any) -> str:
     return "" if value is None else str(value)
 
 
+def _normalize_message_date(value: Any) -> str | None:
+    """Convert Telegram export dates to PostgreSQL-safe ISO-8601 timestamps.
+
+    Telegram Desktop HTML exports may expose values such as
+    '24.08.2025 23:27:25 GMT+01:00', which PostgREST/PostgreSQL cannot
+    reliably cast using the database's DateStyle setting.
+    """
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+
+    # Telegram JSON may provide a Unix timestamp in date_unixtime.
+    try:
+        if raw.isdigit():
+            return datetime.fromtimestamp(float(raw), tz=timezone.utc).isoformat()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+    # ISO-8601 values, including the trailing Z form.
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.isoformat()
+    except ValueError:
+        pass
+
+    # Telegram Desktop HTML title format and common locale variants.
+    for date_format in (
+        "%d.%m.%Y %H:%M:%S GMT%z",
+        "%d.%m.%Y %H:%M:%S %z",
+        "%d.%m.%Y %H:%M:%S",
+        "%d.%m.%Y %H:%M",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d",
+    ):
+        try:
+            parsed = datetime.strptime(raw, date_format)
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.isoformat()
+        except ValueError:
+            continue
+
+    # Keep the message importable even when an export contains an unknown
+    # date representation; an absent date is safer than aborting the batch.
+    logging.warning("Unsupported Telegram message date skipped: %r", raw[:120])
+    return None
+
+
 def _message_rows(payload: Any, resource_id: str):
     if isinstance(payload, dict):
         chat_title = payload.get("name") or payload.get("title") or payload.get("chat", {}).get("name") if isinstance(payload.get("chat"), dict) else payload.get("name") or payload.get("title")
@@ -542,7 +594,7 @@ def _index_neon_resource(resource: dict[str, Any]) -> None:
                 "message_id": row[1],
                 "author_id": row[2],
                 "author": row[3],
-                "message_date": row[4],
+                "message_date": _normalize_message_date(row[4]),
                 "text_content": row[5] or "",
                 "chat": row[6],
                 "reply_to": row[7],
